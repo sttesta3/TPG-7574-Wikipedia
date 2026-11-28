@@ -80,6 +80,9 @@ class Promedio:
             else:
                 self._procesarData(mensaje)
                 self.contador.procesado(mensaje.clienteId, mensaje.secuencia)
+
+            if self.wal.tiempoDeCheckpoint():
+                self.wal.guardarEstado(self.clientes, self.contador.state())            
             ack()
         except Exception as e:
             logging.info(e)

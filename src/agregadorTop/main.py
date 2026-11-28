@@ -5,7 +5,7 @@ import traceback
 import threading
 from latido import Latido
 from contadorEof import contadorEof
-from wal import Wal, LineaLog, Recipient
+from wal import Wal
 from middleware import MessageMiddlewareQueue
 from protocolo.mensajesSistema import recvMensajeSistema, FinMensajeSistema, PalabrasLoteMensajeSistema, PalabrasMensajeSistema, Respuesta3MensajeSistema, ETAPA_AGREGADOR, origenGateway, ClienteMuertoMensajeSistema
 import json 
@@ -152,13 +152,12 @@ class AgregadorTop:
             print(traceback.format_exc())
 
 
-    def iniciar(self):
-        
-        self._recuperarse()
-        
+    def iniciar(self):        
         latido = Latido(self.colaTopParcial.connection)
         thread_latido = threading.Thread(target=latido.start, daemon=True)
         thread_latido.start()
+
+        self._recuperarse()
 
         self.colaTopParcial.start_consuming(self.procesarMensaje)
         self._close_connections()

@@ -36,38 +36,6 @@ def find_environment_variable(environment_variables, target_environment_variable
             return value
     return None
 
-
-def build_input_top(input_file):
-    try:
-        amount_by_word = {}
-        with open(input_file, newline="\n") as csvfile:
-            csv_reader = csv.reader(csvfile, delimiter=",", quotechar='"')
-            for row in csv_reader:
-                [fruit, amount] = row
-                amount_by_word[fruit] = amount_by_word.get(fruit, 0) + int(amount)
-
-        word_top = sorted(amount_by_word.values())
-        word_top.reverse()
-        return word_top
-    except Exception as e:
-        logging.error(e)
-        raise ClientValidationError("Couldn't build input file fruit top")
-
-
-def read_output_fruit_top(output_file):
-    try:
-        fruit_top = []
-        with open(output_file, newline="\n") as csvfile:
-            csv_reader = csv.reader(csvfile, delimiter=",", quotechar='"')
-            for row in csv_reader:
-                [fruit, amount] = row
-                fruit_top.append(FruitItem(fruit, int(amount)))
-        return fruit_top
-    except Exception as e:
-        logging.error(e)
-        raise ClientValidationError("Couldn't read output file fruit top")
-
-
 def get_input_files(environment) -> list[list[str],list[str]]:
     input_fileEN = find_environment_variable(environment, "DATASETPATHEN")
     input_fileFR = find_environment_variable(environment, "DATASETPATHFR")
@@ -154,12 +122,6 @@ def run_notebook_output_to_files(input_files, id_cliente):
             return []
         words = re.findall(WORD_REGEX, abstract.lower())
         return [word for word in words if word not in stop_words and not re.fullmatch(NUMBER_REGEX, word)]
-    
-    def extract_word_count(abstract):
-        if not isinstance(abstract, str):
-            return []
-        words = re.findall(WORD_REGEX, abstract.lower())
-        return len(words)
     
     stop_words = set(stopwords.words('english')) | set(stopwords.words('french'))
     words_counter = collections.Counter()

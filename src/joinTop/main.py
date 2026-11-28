@@ -104,11 +104,11 @@ class JoinTop:
 
 
     def iniciar(self):
-        # self._recuperarse()
-
         latido = Latido(self.colaTopGlobal.connection)
         thread_latido = threading.Thread(target=latido.start, daemon=True)
         thread_latido.start()
+
+        self._recuperarse()
 
         self.colaTopGlobal.start_consuming(self.procesarMensaje)
         self._close_connections()

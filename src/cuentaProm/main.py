@@ -2,7 +2,9 @@ import os
 import signal
 import logging
 import threading
+import traceback
 from latido import Latido
+from wal import Wal
 from contadorEof import contadorEof
 from middleware import MessageMiddlewareQueue
 from protocolo.mensajesSistema import recvMensajeSistema, FinPromMensajeSistema,ClienteMuertoMensajeSistema, CantidadPalabrasLoteMensajeSistema, Respuesta5MensajeSistema, FinMensajeSistema, ETAPA_CUENTAPROM, origenGateway
@@ -13,7 +15,7 @@ COLARESPUESTAS = os.environ["COLARESPUESTAS"]
 COLACUENTAPROM = os.environ["COLACUENTAPROM"]
 TOTALTRANSFORMADORES = int(os.environ["TOTALTRANSFORMADORES"])
 ID = os.environ["ID"]
-LOTE = 100
+LOTE = int(os.environ.get("LOTE",100))
 
 
 class CuentaProm:
@@ -25,6 +27,7 @@ class CuentaProm:
         # Para cerrar un cliente hacen falta los EOF de todos los transformadores y el promedio
         self.eofsCompletos = set()
         self.promedios = {}
+        self.wal = Wal()
 
     # TODO: este no tiene nada en memoria. Con esto alcanza (?
     def _procesarData(self, mensajes: CantidadPalabrasLoteMensajeSistema) -> None:
@@ -63,10 +66,34 @@ class CuentaProm:
         self.colaRespuestas.send(FinMensajeSistema(clienteId, origen=origenGateway(ETAPA_CUENTAPROM, int(ID))).aBytes())
         logging.info(f"Mando EOF de {clienteId}")
 
+    def _recuperarse(self):
+        try:
+            estado, contador = self.wal.recuperarEstado()
+            self.promedio = estado.get("p",{})
+            self.eofsCompletos = estado.get("eof",set())
+            self.contador.load_state(contador)
+
+            for logBytes in self.wal.recuperarMensajes():
+                log = recvMensajeSistema(logBytes)
+
+                if isinstance(log, FinMensajeSistema):
+                    if self.contador.eofRecibido(log.clienteId, log.origen):
+                        self._finalizarCliente(log.clienteId)
+                        self.contador.finalizar(log.clienteId)
+                elif self.contador.yaFinalizado(log.clienteId) or self.contador.yaProcesado(log.clienteId, log.secuencia):
+                    logging.debug(f"Descarto lote {log.secuencia} de {log.clienteId}")
+                else:
+                    self.contador.procesado(log.clienteId, log.secuencia)
+                    self._procesarData(log)
+        except Exception as e:
+            print(f"{e}")
+            print(traceback.format_exc())
 
     def procesarMensaje(self, bytes, ack, nack):
         try:
             mensaje = recvMensajeSistema(bytes)
+            self.wal.guardarMensaje(bytes)
+
             if self.contador.yaFinalizado(mensaje.clienteId):
                 logging.info(f"Descarto mensaje de {mensaje.clienteId}: cliente ya finalizado")
             elif isinstance(mensaje, FinPromMensajeSistema):
@@ -83,16 +110,20 @@ class CuentaProm:
             else:
                 self._procesarData(mensaje)
                 self.contador.procesado(mensaje.clienteId, mensaje.secuencia)
+
+            if self.wal.tiempoDeCheckpoint():
+                self.wal.guardarEstado({"p": self.promedios, "eof": self.eofsCompletos}, self.contador.state())
             ack()
         except Exception as e:
             logging.info(e)
             nack()
 
-
     def iniciar(self):
         latido = Latido(self.colaCuentaProm.connection)
         thread_latido = threading.Thread(target=latido.start, daemon=True)
         thread_latido.start()
+
+        self._recuperarse()
 
         self.colaCuentaProm.start_consuming(self.procesarMensaje)
         self._close_connections()

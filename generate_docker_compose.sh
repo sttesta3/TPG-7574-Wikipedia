@@ -36,13 +36,21 @@ descargas_por_minuto=${DESCARGAS_POR_MINUTO:-150}
 descargas_por_minuto_nodo=$(( descargas_por_minuto / cant_descarg ))
 (( descargas_por_minuto_nodo < 1 )) && descargas_por_minuto_nodo=1
 
+CLIENTE="cliente"
 CLASIFICADOR="clasificador"
 TRANSFORMADOR="transformador"
+IMGDESCARGADOR="imgDescargador"
+SUMTOP="sumTop"
+AGREGADORTOP="agregadorTop"
+JOINTOP="joinTop"
+PROMEDIO="promedio"
+CUENTAPROM="cuentaProm"
+LATIDOPORT="6060"
 
 definicion_base() {
-	local nombre=$1
+	local carpeta=$1
 	local indice=$2
-	local carpeta=$3
+	local nombre=$(camel_to_snake $carpeta)
 	echo "
   ${nombre}_$indice:
     build:
@@ -67,6 +75,18 @@ agregar_dependencia() {
  	for ((j=0; j<$cant; j++)); do echo "        ${nombre}_$j:
           condition: service_started" >> $archivo_salida
 	done
+}
+
+agregar_volumen_estado() {
+       local nombre=$(camel_to_snake $1)
+       local id=$2
+       echo "    volumes:
+      - state-${nombre}_$id:/states" >> $archivo_salida
+}
+
+camel_to_snake() {
+      local input=$1
+      echo $input | sed 's/[A-Z]/_\l&/g'
 }
 
 echo "services:
@@ -98,6 +118,7 @@ echo "services:
       - TOTALAGRTOPEOF=$cant_agr_top
       - TOTALTOPEOF=1
       - TOTALCUENTAPROMEOF=$cant_cuenta_promedio
+      - LATIDOPORT=$LATIDOPORT
     healthcheck:
       test: ['CMD', 'python3', '-c', \"import socket; s=socket.create_connection(('127.0.0.1', 8000), timeout=2); s.close()\"]
       interval: 2s
@@ -123,7 +144,7 @@ echo "services:
       - 15672:15672" > $archivo_salida
 
 for ((i=0; i<$clientes; i++)); do 
-	definicion_base "cliente" $i "cliente"
+	definicion_base $CLIENTE $i
 	echo "      gateway:
         condition: service_healthy
     environment:
@@ -154,11 +175,13 @@ for ((i=0; i<$cant_clasif; i++)); do
       - COLATRANSFORMADOR=ColaTransformador
       - TOTALTRANSFORMADORES=$cant_transf
       - TOTALIMGDESCARGADORES=$cant_descarg
-      - ID=$i" >> $archivo_salida
+      - ID=$i
+      - LATIDOPORT=$LATIDOPORT" >> $archivo_salida
+	agregar_volumen_estado $CLASIFICADOR $i 
 done
 
 for ((i=0; i<$cant_descarg; i++)); do 
-	definicion_base "img_descargador" $i "imgDescargador" 
+	definicion_base $IMGDESCARGADOR $i  
 	agregar_dependencias_comunes
 	agregar_dependencia $CLASIFICADOR $cant_clasif
 	echo "    environment:
@@ -169,7 +192,9 @@ for ((i=0; i<$cant_descarg; i++)); do
       - TOTALCLASIFICADORES=$cant_clasif
       - MAXCLIENTES=1
       - DESCARGASPORMINUTO=$descargas_por_minuto_nodo
-      - ID=$i" >> $archivo_salida
+      - ID=$i
+      - LATIDOPORT=$LATIDOPORT" >> $archivo_salida
+	agregar_volumen_estado $IMGDESCARGADOR $i
 done
 
 for ((i=0; i<$cant_transf; i++)); do 
@@ -187,11 +212,13 @@ for ((i=0; i<$cant_transf; i++)); do
       - TOTALCUENTAPROM=$cant_cuenta_promedio
       - TOTALSUMTOP=$cant_sum_top
       - TOTALPROMEDIO=$cant_promedio
-      - ID=$i" >> $archivo_salida
+      - ID=$i
+      - LATIDOPORT=$LATIDOPORT" >> $archivo_salida
+	agregar_volumen_estado $TRANSFORMADOR $i
 done 
 
 for ((i=0; i<$cant_promedio; i++)); do 
-	definicion_base "promedio" $i "promedio" 
+	definicion_base $PROMEDIO $i  
 	agregar_dependencias_comunes
         agregar_dependencia $CLASIFICADOR $cant_clasif
  	agregar_dependencia $TRANSFORMADOR $cant_transf
@@ -202,44 +229,51 @@ for ((i=0; i<$cant_promedio; i++)); do
       - COLAPROMEDIO=ColaPromedio
       - TOTALCUENTAPROM=$cant_cuenta_promedio
       - TOTALTRANSFORMADORES=$cant_transf
-      - ID=$i" >> $archivo_salida
+      - ID=$i
+      - LATIDOPORT=$LATIDOPORT" >> $archivo_salida
+	agregar_volumen_estado $PROMEDIO $i
 done 
 
 for ((i=0; i<$cant_cuenta_promedio; i++)); do 
-	definicion_base "cuenta_prom" $i "cuentaProm" 
+	definicion_base $CUENTAPROM $i  
 	agregar_dependencias_comunes
         agregar_dependencia $CLASIFICADOR $cant_clasif
         agregar_dependencia $TRANSFORMADOR $cant_transf
 	echo "    environment:
       - PYTHONUNBUFFERED=1
       - MOMHOST=rabbitmq
+      - LATIDOPORT=$LATIDOPORT
       - COLACUENTAPROM=ColaCuentaProm
       - COLARESPUESTAS=Respuestas
       - TOTALTRANSFORMADORES=$cant_transf
       - ID=$i" >> $archivo_salida
+	agregar_volumen_estado $CUENTAPROM $i
 done 
 
 for ((i=0; i<$cant_sum_top; i++)); do
-	definicion_base "sum_top" $i "sumTop" 
+	definicion_base $SUMTOP $i  
 	agregar_dependencias_comunes
 	agregar_dependencia $CLASIFICADOR $cant_clasif
 	echo "    environment:
       - PYTHONUNBUFFERED=1
       - MOMHOST=rabbitmq
+      - LATIDOPORT=$LATIDOPORT
       - COLASUMTOP=ColaSumTop
       - COLATOPPARCIAL=ColaTopParcial
       - TOTALTOPPARCIAL=$cant_agr_top
       - TOTALTRANSFORMADORES=$cant_transf
       - ID=$i" >> $archivo_salida
+	agregar_volumen_estado $SUMTOP $i
 done
 
 for ((i=0; i<$cant_agr_top; i++)); do
-	definicion_base "agregador_top" $i "agregadorTop" 
+	definicion_base $AGREGADORTOP $i 
 	agregar_dependencias_comunes
 	agregar_dependencia $CLASIFICADOR $cant_clasif
 	echo "    environment:
       - PYTHONUNBUFFERED=1
       - MOMHOST=rabbitmq
+      - LATIDOPORT=$LATIDOPORT
       - COLASUMTOP=ColaSumTop
       - COLARESPUESTAS=Respuestas
       - COLATOPPARCIAL=ColaTopParcial
@@ -247,17 +281,31 @@ for ((i=0; i<$cant_agr_top; i++)); do
       - TOTALTOPGLOBAL=$cant_join_top
       - TOTALSUMTOP=$cant_sum_top
       - ID=$i" >> $archivo_salida
+	agregar_volumen_estado $AGREGADORTOP $i
 done 
 
 for ((i=0; i<$cant_join_top; i++)); do
-	definicion_base "join_top" $i "joinTop"
-	agregar_dependencias_comunes
+	definicion_base $JOINTOP $i 	
+        agregar_dependencias_comunes
 	agregar_dependencia $CLASIFICADOR $cant_clasif
 	echo "    environment:
       - PYTHONUNBUFFERED=1
       - MOMHOST=rabbitmq
+      - LATIDOPORT=$LATIDOPORT
       - COLARESPUESTAS=Respuestas
       - COLATOPGLOBAL=ColaTopGlobal
       - TOTALTOPPARCIAL=$cant_agr_top
       - ID=$i" >> $archivo_salida
+	agregar_volumen_estado $JOINTOP $i
 done
+
+echo "
+volumes:" >> $archivo_salida
+for ((i=0; i <$cant_clasif; i++)); do echo "  state-$(camel_to_snake $CLASIFICADOR)_$i:" >> $archivo_salida; done
+for ((i=0; i <$cant_descarg; i++)); do echo "  state-$(camel_to_snake $IMGDESCARGADOR)_$i:" >> $archivo_salida; done
+for ((i=0; i <$cant_transf; i++)); do echo "  state-$(camel_to_snake $TRANSFORMADOR)_$i:" >> $archivo_salida; done
+for ((i=0; i <$cant_promedio; i++)); do echo "  state-$(camel_to_snake $PROMEDIO)_$i:" >> $archivo_salida; done
+for ((i=0; i <$cant_cuenta_promedio; i++)); do echo "  state-$(camel_to_snake $CUENTAPROM)_$i:" >> $archivo_salida; done
+for ((i=0; i <$cant_sum_top; i++)); do echo "  state-$(camel_to_snake $SUMTOP)_$i:" >> $archivo_salida; done
+for ((i=0; i <$cant_agr_top; i++)); do echo "  state-$(camel_to_snake $AGREGADORTOP)_$i:" >> $archivo_salida; done
+for ((i=0; i <$cant_join_top; i++)); do echo "  state-$(camel_to_snake $JOINTOP)_$i:" >> $archivo_salida; done

@@ -112,7 +112,7 @@ class Transformador:
                 self.contador.procesado(mensaje.clienteId, mensaje.secuencia)
 
             if self.wal.tiempoDeCheckpoint():
-                self.wal.guardarEstado(self.clientes, self.contador.state())
+                self.wal.guardarEstado({}, self.contador.state())
             ack()
         except Exception as e:
             logging.info(e)

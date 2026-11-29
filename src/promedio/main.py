@@ -68,7 +68,6 @@ class Promedio:
             self._procesarMensaje(bytes)            
 
             if self.wal.tiempoDeCheckpoint():
-                print(f"Guardando {self.clientes}\n{self.contador.state()}") 
                 self.wal.guardarEstado(self.clientes, self.contador.state())            
             ack()
         except Exception as e:
@@ -90,19 +89,15 @@ class Promedio:
             self._procesarData(mensaje)
             self.contador.procesado(mensaje.clienteId, mensaje.secuencia)
 
-        if self.wal.tiempoDeCheckpoint():
-            print(f"guardo estado {self.clientes}\n{self.contador}")
-            self.wal.guardarEstado(self.clientes, self.contador.state())    
-
     def _recuperarse(self):
         try:
             self.clientes, contador = self.wal.recuperarEstadoPromedio()
-            print(f"Recupero {self.clientes}\n{contador}")
+            logging.debug(f"Recupero {self.clientes}\n{contador}")
             self.contador.load_state(contador)
 
             for logBytes in self.wal.recuperarMensajes():
                 self._procesarMensaje(logBytes)
-            print(f"Estado final {self.clientes}\n{contador}")
+            logging.debug(f"Estado final {self.clientes}\n{contador}")
         except Exception as e:
             print(f"{e}")
             print(traceback.format_exc())

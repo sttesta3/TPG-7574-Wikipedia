@@ -67,7 +67,6 @@ class Wal(ABC):
             return content.serialize()
         return content
 
-
     def recuperarEstado(self) -> list[dict,list]:
         try:
             with open(PATH_EST,"r") as f:
@@ -77,16 +76,30 @@ class Wal(ABC):
                     uuid.UUID(cliente_id): {
                         int(lenguaje): palabras
                         for lenguaje, palabras in lenguajes.items()
-                    }
+                    } if isinstance(lenguajes, dict) else lenguajes
                     for cliente_id, lenguajes in non_normalized_state.items()
                 }
             with open(PATH_CTD,"r") as f:
                 contador_state = json.loads(f.read())
             return [state, contador_state]
-        except Exception: # TODO: Super generico 
-            return [{}, []]
-
-
+        except FileNotFoundError:
+            return [{},[]]
+        except Exception as e:
+            print(e)
+            raise e
+    def recuperarEstadoPromedio(self) -> list[dict,list]: 
+        try:
+            with open(PATH_EST,"r") as f:
+                state = json.loads(f.read())
+            with open(PATH_CTD,"r") as f:
+                contador_state = json.loads(f.read())
+            return [state, contador_state]
+        except FileNotFoundError:
+            return [{},[]]
+        except Exception as e:
+            print(e)
+            raise e
+ 
     def estadoTemporalAPermanente(self):
         os.rename(PATH_EST_TMP,PATH_EST)
         os.rename(PATH_CTD_TMP,PATH_CTD)

@@ -139,9 +139,7 @@ class AgregadorTop:
                 log = recvMensajeSistema(logBytes)
 
                 if isinstance(log, FinMensajeSistema):
-                    if self.contador.eofRecibido(log.clienteId, log.origen):
-                        self._finalizarCliente(log.clienteId)
-                        self.contador.finalizar(log.clienteId)
+                    self._procesarEOF(log)
                 elif self.contador.yaFinalizado(log.clienteId) or self.contador.yaProcesado(log.clienteId, log.secuencia):
                     logging.debug(f"Descarto lote {log.secuencia} de {log.clienteId}")
                 else:

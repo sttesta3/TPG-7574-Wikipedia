@@ -21,7 +21,6 @@ SUMA = 0
 CUENTA = 1
 CUENTA_INICIAL = 0
 
-
 class Promedio:
     def __init__(self):
         self.clientes = {}
@@ -50,12 +49,10 @@ class Promedio:
         clienteId = str(mensaje.clienteId)
         if self.contador.eofRecibido(mensaje.clienteId, mensaje.origen):
             estado = self._estado(clienteId)
-            promedio_float = estado[SUMA] / estado[CUENTA]
             promedio = estado[SUMA] // estado[CUENTA]
-            logging.debug(f"Total: {estado[SUMA]}")
-            logging.debug(f"Cuenta: {estado[CUENTA]}")
-            logging.debug(f"Promedio flotante: {promedio_float}")
-            logging.debug(f"Promedio : {promedio}")
+            logging.info(f"Total: {estado[SUMA]}")
+            logging.info(f"Cuenta: {estado[CUENTA]}")
+            logging.info(f"Promedio : {promedio}")
 
             # Todos los cuentaProm necesitan el promedio para filtrar sus articulos
             for cola in self.colaCuentaProm:
@@ -67,21 +64,11 @@ class Promedio:
     
     def procesarMensaje(self, bytes, ack, nack):
         try:
-            mensaje = recvMensajeSistema(bytes)
             self.wal.guardarMensaje(bytes)
-            
-            if isinstance(mensaje, FinMensajeSistema):
-                self._procesarEOF(mensaje)
-            elif self.contador.yaFinalizado(mensaje.clienteId) or self.contador.yaProcesado(mensaje.clienteId, mensaje.secuencia):
-                logging.info(f"Descarto lote {mensaje.secuencia} de {mensaje.clienteId}")            
-            elif isinstance(mensaje, ClienteMuertoMensajeSistema):
-                del self.clientes[mensaje.clienteId]
-                self.colaCuentaProm.send(bytes)
-            else:
-                self._procesarData(mensaje)
-                self.contador.procesado(mensaje.clienteId, mensaje.secuencia)
+            self._procesarMensaje(bytes)            
 
             if self.wal.tiempoDeCheckpoint():
+                print(f"Guardando {self.clientes}\n{self.contador.state()}") 
                 self.wal.guardarEstado(self.clientes, self.contador.state())            
             ack()
         except Exception as e:
@@ -89,28 +76,36 @@ class Promedio:
             logging.info(traceback.format_exc())
             nack()
 
+    def _procesarMensaje(self, bytes):
+        mensaje = recvMensajeSistema(bytes)
+    
+        if isinstance(mensaje, FinMensajeSistema):
+            self._procesarEOF(mensaje)
+        elif self.contador.yaFinalizado(mensaje.clienteId) or self.contador.yaProcesado(mensaje.clienteId, mensaje.secuencia):
+            logging.info(f"Descarto lote {mensaje.secuencia} de {mensaje.clienteId}")    
+        elif isinstance(mensaje, ClienteMuertoMensajeSistema):
+            del self.clientes[mensaje.clienteId]
+            self.colaCuentaProm.send(bytes)
+        else:
+            self._procesarData(mensaje)
+            self.contador.procesado(mensaje.clienteId, mensaje.secuencia)
+
+        if self.wal.tiempoDeCheckpoint():
+            print(f"guardo estado {self.clientes}\n{self.contador}")
+            self.wal.guardarEstado(self.clientes, self.contador.state())    
 
     def _recuperarse(self):
         try:
-            self.clientes, contador = self.wal.recuperarEstado()
+            self.clientes, contador = self.wal.recuperarEstadoPromedio()
+            print(f"Recupero {self.clientes}\n{contador}")
             self.contador.load_state(contador)
 
             for logBytes in self.wal.recuperarMensajes():
-                log = recvMensajeSistema(logBytes)
-
-                if isinstance(log, FinMensajeSistema):
-                    if self.contador.eofRecibido(log.clienteId, log.origen):
-                        self._finalizarCliente(log.clienteId)
-                        self.contador.finalizar(log.clienteId)
-                elif self.contador.yaFinalizado(log.clienteId) or self.contador.yaProcesado(log.clienteId, log.secuencia):
-                    logging.debug(f"Descarto lote {log.secuencia} de {log.clienteId}")
-                else:
-                    self.contador.procesado(log.clienteId, log.secuencia)
-                    self._procesarData(log)
+                self._procesarMensaje(logBytes)
+            print(f"Estado final {self.clientes}\n{contador}")
         except Exception as e:
             print(f"{e}")
             print(traceback.format_exc())
-
 
     def iniciar(self):
         latido = Latido(self.colaPromedio.connection)

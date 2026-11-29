@@ -17,6 +17,8 @@ TOTALTRANSFORMADORES = int(os.environ["TOTALTRANSFORMADORES"])
 ID = os.environ["ID"]
 LOTE = int(os.environ.get("LOTE",100))
 
+POS_PROMEDIO=0
+POS_EOF=1
 
 class CuentaProm:
     def __init__(self):
@@ -25,8 +27,9 @@ class CuentaProm:
 
         self.contador = contadorEof(TOTALTRANSFORMADORES)
         # Para cerrar un cliente hacen falta los EOF de todos los transformadores y el promedio
-        self.eofsCompletos = set()
-        self.promedios = {}
+#        self.eofsCompletos = set()
+#        self.promedios = {}
+        self.clientes = {}
         self.wal = Wal()
 
     # TODO: este no tiene nada en memoria. Con esto alcanza (?
@@ -37,13 +40,13 @@ class CuentaProm:
 
 
     def _intentarFinalizar(self, clienteId) -> None:
-        if clienteId in self.eofsCompletos and clienteId in self.promedios:
-            self.eofsCompletos.discard(clienteId)
-            self._finalizarCliente(clienteId, self.promedios.pop(clienteId))
+        if self._aFinalizadoElCliente(clienteId):
+            estado_cliente = self.clientes.pop(clienteId)
+            self._finalizarCliente(clienteId, estado_cliente[POS_PROMEDIO])
             self.contador.finalizar(clienteId)
 
 
-    def _finalizarCliente(self, clienteId, fin: FinPromMensajeSistema) -> None:
+    def _finalizarCliente(self, clienteId, promedio: int) -> None:
         archivo = str(clienteId)
         if os.path.exists(archivo):
             with open(archivo, "r", encoding="utf-8") as f:
@@ -51,7 +54,7 @@ class CuentaProm:
                 tanda = 0
                 for linea in f.readlines():
                     url, cantidad = linea.strip().split(";;;;;", 1)
-                    if int(cantidad) > fin.promedio:
+                    if int(cantidad) > promedio:
                         data[url] = int(cantidad)
                         if len(data) == LOTE:
                             idRespuesta = (ETAPA_CUENTAPROM, int(ID), 0, tanda)
@@ -68,9 +71,9 @@ class CuentaProm:
 
     def _recuperarse(self):
         try:
-            estado, contador = self.wal.recuperarEstado()
-            self.promedio = estado.get("p",{})
-            self.eofsCompletos = estado.get("eof",set())
+            self.clientes, contador = self.wal.recuperarEstadoPromedio()
+#            self.promedio = estado.get("p",{})
+#            self.eofsCompletos = estado.get("eof",set())
             self.contador.load_state(contador)
 
             for logBytes in self.wal.recuperarMensajes():
@@ -89,6 +92,20 @@ class CuentaProm:
             print(f"{e}")
             print(traceback.format_exc())
 
+    def _agregarEof(self, clienteId):
+        estado_cliente = self.clientes.get(clienteId, [0,False])
+        estado_cliente[POS_EOF] = True
+        self.clientes[clienteId] = estado_cliente
+
+    def _agregarPromedio(self, clienteId, promedio): 
+        estado_cliente = self.clientes.get(clienteId, [0,False])
+        estado_cliente[POS_PROMEDIO] = promedio
+        self.clientes[clienteId] = estado_cliente
+
+    def _aFinalizadoElCliente(self, clienteId):
+        estado_cliente = self.clientes.get(clienteId, [0,False])
+        return estado_cliente[POS_PROMEDIO] > 0 and estado_cliente[POS_EOF]
+
     def procesarMensaje(self, bytes, ack, nack):
         try:
             mensaje = recvMensajeSistema(bytes)
@@ -97,11 +114,11 @@ class CuentaProm:
             if self.contador.yaFinalizado(mensaje.clienteId):
                 logging.info(f"Descarto mensaje de {mensaje.clienteId}: cliente ya finalizado")
             elif isinstance(mensaje, FinPromMensajeSistema):
-                self.promedios[mensaje.clienteId] = mensaje
+                self._agregarPromedio(mensaje.clienteId, mensaje.promedio)
                 self._intentarFinalizar(mensaje.clienteId)
             elif isinstance(mensaje, FinMensajeSistema):
                 if self.contador.eofRecibido(mensaje.clienteId, mensaje.origen):
-                    self.eofsCompletos.add(mensaje.clienteId)
+                    self._agregarEof(mensaje.clienteId)
                     self._intentarFinalizar(mensaje.clienteId)
             elif self.contador.yaProcesado(mensaje.clienteId, mensaje.secuencia):
                 logging.info(f"Descarto lote {mensaje.secuencia} de {mensaje.clienteId}: duplicado")
@@ -112,7 +129,7 @@ class CuentaProm:
                 self.contador.procesado(mensaje.clienteId, mensaje.secuencia)
 
             if self.wal.tiempoDeCheckpoint():
-                self.wal.guardarEstado({"p": self.promedios, "eof": self.eofsCompletos}, self.contador.state())
+                self.wal.guardarEstado(self.clientes, self.contador.state())
             ack()
         except Exception as e:
             logging.info(e)

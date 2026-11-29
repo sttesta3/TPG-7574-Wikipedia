@@ -76,8 +76,8 @@ class CuentaProm:
 #            self.eofsCompletos = estado.get("eof",set())
             self.contador.load_state(contador)
 
-            for logBytes in self.wal.recuperarMensajes():
-                self._procesarMensaje(logBytes)
+#            for logBytes in self.wal.recuperarMensajes():
+#                self._procesarMensaje(logBytes)
         except Exception as e:
             print(f"{e}")
             print(traceback.format_exc())
@@ -98,7 +98,9 @@ class CuentaProm:
 
     def _procesarMensaje(self, bytes):
         mensaje = recvMensajeSistema(bytes)
-
+#        if not isinstance(mensaje, FinMensajeSistema) and not isinstance(mensaje, FinPromMensajeSistema):
+#            logging.info(f"Cliente {mensaje.clienteId} mensaje {mensaje.secuencia} 1er palabra {mensaje.mensajes[0].url}")
+ 
         if self.contador.yaFinalizado(mensaje.clienteId):
             logging.info(f"Descarto mensaje de {mensaje.clienteId}: cliente ya finalizado")
         elif isinstance(mensaje, FinPromMensajeSistema):

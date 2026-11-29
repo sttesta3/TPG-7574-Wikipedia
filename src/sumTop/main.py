@@ -116,11 +116,12 @@ class SumTop:
             print(traceback.format_exc())
 
     def iniciar(self):
+        self._recuperarse()
         latido = Latido(self.colaSumTop.connection)
         thread_latido = threading.Thread(target=latido.start, daemon=True)
         thread_latido.start()
 
-        self._recuperarse()
+#        self._recuperarse()
 
         self.colaSumTop.start_consuming(self.procesarMensaje)
         self._close_connections()

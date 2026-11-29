@@ -4,6 +4,7 @@ import asyncio
 import logging
 import threading
 import subprocess
+import traceback
 from raft import Raft
 from timer import Timer
 
@@ -59,6 +60,7 @@ class Maestro:
 
         except Exception as e:
             print(e)
+            logging.info(traceback.format_exc())
             self.nodos[servicio].setearCorto(lambda: self.reiniciarServicio(servicio))
             return
 

@@ -1,6 +1,8 @@
 import asyncio
 import random
 
+PISO_MINIMO=1000
+
 class Timer():
     def __init__(self) -> None:
         self.loop = asyncio.get_running_loop()
@@ -15,15 +17,15 @@ class Timer():
     
 
     def setearLargo(self, fn):
-        self._setear(500, 1000, fn)
+        self._setear(PISO_MINIMO * 10, PISO_MINIMO * 20, fn)
 
 
     def setearMedio(self, fn):
-        self._setear(150, 250, fn)
+        self._setear(PISO_MINIMO * 3, PISO_MINIMO * 6, fn)
         
 
     def setearCorto(self, fn):
-        self._setear(50, 100, fn)
+        self._setear(PISO_MINIMO, PISO_MINIMO * 2, fn)
 
 
     def cancelar(self):

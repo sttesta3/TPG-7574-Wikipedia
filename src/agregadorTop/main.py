@@ -9,6 +9,7 @@ from wal import Wal
 from middleware import MessageMiddlewareQueue
 from protocolo.mensajesSistema import recvMensajeSistema, FinMensajeSistema, PalabrasLoteMensajeSistema, PalabrasMensajeSistema, Respuesta3MensajeSistema, ETAPA_AGREGADOR, origenGateway, ClienteMuertoMensajeSistema
 import json 
+import sys 
 
 MOMHOST = os.environ["MOMHOST"]
 COLASUMTOP = os.environ["COLASUMTOP"]
@@ -18,12 +19,12 @@ COLATOPGLOBAL = os.environ["COLATOPGLOBAL"]
 TOTALSUMTOP = int(os.environ["TOTALSUMTOP"])
 TOTALTOPGLOBAL = int(os.environ["TOTALTOPGLOBAL"])
 TOP_SIZE=20
-LOTE = 100
+LOTE = int(os.environ.get("LOTE",100))
 ID = os.environ["ID"]
 
 class PalabrasPorIdioma:
-    def __init__(self, bytes=None):
-        self.palabras: dict[str, list] = json.loads(bytes.decode("utf-8")) if bytes else {}
+    def __init__(self, palabras: dict[str,list] | None = None):
+        self.palabras: dict[str, list] = {} if palabras is None else palabras
 
     def add(self, cantidad: int, lenguaje, palabra: str) -> bool:
         '''
@@ -31,10 +32,10 @@ class PalabrasPorIdioma:
         actualiza la lista de palabras y devuelve True para la PRIMERA detección de palabra compartida  
         '''
         duplicada = False
-        actual = self.palabras.get(palabra, [0,{}]) # [conteo de apariciones de la palabra, { idioma: 1 } (tabla de hash de idiomas)]
+        actual = self.palabras.get(palabra, [0,[]]) # [conteo de apariciones de la palabra, [idioma] ]
         actual[0] += cantidad
         if not lenguaje in actual[1]:
-            actual[1][lenguaje] = 1
+            actual[1].append(lenguaje)
             # Nota: Esta pensado para dos idiomas 
             duplicada = len(actual[1]) == 2
         self.palabras[palabra] = actual
@@ -48,7 +49,9 @@ class PalabrasPorIdioma:
 
     def serialize(self) -> dict[str, list]:
         return self.palabras
-            
+
+    def deserialize(self, palabras: dict[str, list]): 
+        self.palabras = palabras 
 
 class AgregadorTop:
     def __init__(self):
@@ -89,13 +92,15 @@ class AgregadorTop:
         return dict(top[:TOP_SIZE])
 
     def _procesarEOF(self, mensaje: FinMensajeSistema) -> None:
-        if self.contador.eofRecibido(mensaje.clienteId, mensaje.origen):
-            palabras = self.clientes.pop(mensaje.clienteId, PalabrasPorIdioma())
+        if self.contador.eofRecibido(mensaje.clienteId, mensaje.origen) and mensaje.clienteId in self.clientes:
+            palabras = self.clientes.pop(mensaje.clienteId)
+           
             mensaje_eof = FinMensajeSistema(mensaje.clienteId, origen=origenGateway(ETAPA_AGREGADOR, int(ID))).aBytes()
             self.colaRespuestas.send(mensaje_eof)
 
             nodo = mensaje.clienteId.int % TOTALTOPGLOBAL
             mensaje_top_global = PalabrasLoteMensajeSistema(mensaje.clienteId, [PalabrasMensajeSistema( palabras=self._top20(palabras.mergeTop()), url="", lenguaje=0)], int(ID)).aBytes()
+#            print(mensaje_top_global)
             self.colaTopGlobal[nodo].send(mensaje_top_global)
             
             mensaje_eof = FinMensajeSistema(mensaje.clienteId, origen=int(ID)).aBytes()
@@ -106,20 +111,8 @@ class AgregadorTop:
     def procesarMensaje(self, bytes, ack, nack):
         try:
             
-            mensaje = recvMensajeSistema(bytes)
             self.wal.guardarMensaje(bytes)
-
-            if isinstance(mensaje, FinMensajeSistema):
-                self._procesarEOF(mensaje)
-            elif self.contador.yaFinalizado(mensaje.clienteId) or self.contador.yaProcesado(mensaje.clienteId, mensaje.secuencia):
-                logging.info(f"Descarto parcial {mensaje.secuencia} de {mensaje.clienteId}")
-            elif isinstance(mensaje, ClienteMuertoMensajeSistema):
-                for i in range(TOTALTOPGLOBAL):
-                    self.colaTopGlobal[i].send(bytes)
-                    self.colaTopParcial.send(bytes)
-            else:
-                self._procesarData(mensaje)
-                self.contador.procesado(mensaje.clienteId, mensaje.secuencia)
+            self._procesarMensaje(bytes)
             
             if self.wal.tiempoDeCheckpoint():
                 self.wal.guardarEstado(self.clientes, self.contador.state())
@@ -130,21 +123,34 @@ class AgregadorTop:
             nack()
 
 
+    def _procesarMensaje(self, bytes):
+        mensaje = recvMensajeSistema(bytes)
+
+        if isinstance(mensaje, FinMensajeSistema):
+            self._procesarEOF(mensaje)
+        elif self.contador.yaFinalizado(mensaje.clienteId) or self.contador.yaProcesado(mensaje.clienteId, mensaje.secuencia):
+            logging.info(f"Descarto parcial {mensaje.secuencia} de {mensaje.clienteId}")
+        elif isinstance(mensaje, ClienteMuertoMensajeSistema):
+            for i in range(TOTALTOPGLOBAL):
+                self.colaTopGlobal[i].send(bytes)
+                self.colaTopParcial.send(bytes)
+        else:
+            self._procesarData(mensaje)
+            self.contador.procesado(mensaje.clienteId, mensaje.secuencia)
+
+
+    def _loadEstadoRecuperado(self, estado): 
+        for cliente, palabras in estado.items() : 
+            self.clientes[cliente] = PalabrasPorIdioma(palabras)
+
     def _recuperarse(self):
         try:
-            self.clientes, contador = self.wal.recuperarEstado()
+            estado, contador = self.wal.recuperarEstadoPromedio()
+            self._loadEstadoRecuperado(estado) 
             self.contador.load_state(contador)
 
             for logBytes in self.wal.recuperarMensajes():
-                log = recvMensajeSistema(logBytes)
-
-                if isinstance(log, FinMensajeSistema):
-                    self._procesarEOF(log)
-                elif self.contador.yaFinalizado(log.clienteId) or self.contador.yaProcesado(log.clienteId, log.secuencia):
-                    logging.debug(f"Descarto lote {log.secuencia} de {log.clienteId}")
-                else:
-                    self.contador.procesado(log.clienteId, log.secuencia)
-                    self._procesarData(log)
+                self._procesarMensaje(logBytes)
         except Exception as e:
             print(f"{e}")
             print(traceback.format_exc())

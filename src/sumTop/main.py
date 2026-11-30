@@ -1,4 +1,5 @@
 import os
+import uuid
 import signal
 import logging
 import traceback
@@ -12,10 +13,12 @@ from protocolo.mensajesSistema import recvMensajeSistema, FinMensajeSistema, Pal
 
 MOMHOST = os.environ["MOMHOST"]
 COLASUMTOP = os.environ["COLASUMTOP"]
-TOTALTRANSFORMADORES = int(os.environ["TOTALTRANSFORMADORES"])
 COLATOPPARCIAL = os.environ["COLATOPPARCIAL"]
 TOTALTOPPARCIAL = int(os.environ["TOTALTOPPARCIAL"])
+TOTALTRANSFORMADORES = int(os.environ["TOTALTRANSFORMADORES"])
+
 ID = os.environ["ID"]
+
 CANT_LENGUAJES = 2
 
 
@@ -26,7 +29,7 @@ class SumTop:
 
         self.contador = contadorEof(TOTALTRANSFORMADORES)
 
-        self.clientes = {}
+        self.clientes: dict[uuid.UUID, dict[int, dict[str, int]]] = {}
         self.wal = Wal()
 
 
@@ -55,8 +58,7 @@ class SumTop:
 
         for i in range(TOTALTOPPARCIAL):
             for lenguaje, palabras in nodos[i].items():
-                # La secuencia identifica (nodo, lenguaje), para que el agregador descarte parciales duplicados
-                secuencia = int(ID) * CANT_LENGUAJES + int(lenguaje)
+                secuencia = int(ID) * CANT_LENGUAJES + int(lenguaje) # La secuencia identifica (nodo, lenguaje), para que el agregador descarte parciales duplicados
                 parcial = PalabrasLoteMensajeSistema(clienteId=clienteId, mensajes=[PalabrasMensajeSistema(palabras=palabras, url="", lenguaje=int(lenguaje))], secuencia=secuencia)
                 self.colaTopParcial[i].send(parcial.aBytes())
             self.colaTopParcial[i].send(FinMensajeSistema(clienteId, origen=int(ID)).aBytes())
@@ -64,29 +66,34 @@ class SumTop:
         logging.debug(f"Mando parciales y EOF de {clienteId}")
 
 
+    def _procesarMensaje(self, bytes: bytes):
+        mensaje = recvMensajeSistema(bytes)
+        if isinstance(mensaje, FinMensajeSistema):
+            if self.contador.eofRecibido(mensaje.clienteId, mensaje.origen):
+                self._finalizarCliente(mensaje.clienteId)
+                self.contador.finalizar(mensaje.clienteId)
+        elif isinstance(mensaje, ClienteMuertoMensajeSistema):
+            for i in range(TOTALTOPPARCIAL):
+                self.excahangeTopParciales[i].send(bytes)
+            del self.clientes[mensaje.clienteId]
+        elif self.contador.yaFinalizado(mensaje.clienteId) or self.contador.yaProcesado(mensaje.clienteId, mensaje.secuencia):
+            logging.debug(f"Descarto lote {mensaje.secuencia} de {mensaje.clienteId}: cliente ya finalizado")
+        else:
+            self.contador.procesado(mensaje.clienteId, mensaje.secuencia)
+            self._procesarData(mensaje)
+
+
+
     def procesarMensaje(self, bytes, ack, nack):
         try:
-            mensaje = recvMensajeSistema(bytes)
+            
             self.wal.guardarMensaje(bytes)
 
-            if isinstance(mensaje, FinMensajeSistema):
-                if self.contador.eofRecibido(mensaje.clienteId, mensaje.origen):
-                    self._finalizarCliente(mensaje.clienteId)
-                    self.contador.finalizar(mensaje.clienteId)
-            elif isinstance(mensaje, ClienteMuertoMensajeSistema):
-                for i in range(TOTALTOPPARCIAL):
-                    self.excahangeTopParciales[i].send(bytes)
-                del self.clientes[mensaje.clienteId]
-            elif self.contador.yaFinalizado(mensaje.clienteId) or self.contador.yaProcesado(mensaje.clienteId, mensaje.secuencia):
-                logging.debug(f"Descarto lote {mensaje.secuencia} de {mensaje.clienteId}: cliente ya finalizado")
-            else:
-                self.contador.procesado(mensaje.clienteId, mensaje.secuencia)
-                self._procesarData(mensaje)
+            self._procesarMensaje(bytes)
 
             if self.wal.tiempoDeCheckpoint():
                 self.wal.guardarEstado(self.clientes, self.contador.state())
             ack()
-
 
         except Exception as e:
             logging.error(e)
@@ -100,31 +107,24 @@ class SumTop:
             self.contador.load_state(contador)
 
             for logBytes in self.wal.recuperarMensajes():
-                log = recvMensajeSistema(logBytes)
+                self._procesarMensaje(logBytes)
 
-                if isinstance(log, FinMensajeSistema):
-                    if self.contador.eofRecibido(log.clienteId, log.origen):
-                        self._finalizarCliente(log.clienteId)
-                        self.contador.finalizar(log.clienteId)
-                elif self.contador.yaFinalizado(log.clienteId) or self.contador.yaProcesado(log.clienteId, log.secuencia):
-                    logging.debug(f"Descarto lote {log.secuencia} de {log.clienteId}")
-                else:
-                    self.contador.procesado(log.clienteId, log.secuencia)
-                    self._procesarData(log)
         except Exception as e:
-            print(f"{e}")
+            print(e)
             print(traceback.format_exc())
 
+
     def iniciar(self):
-        self._recuperarse()
         latido = Latido(self.colaSumTop.connection)
         thread_latido = threading.Thread(target=latido.start, daemon=True)
         thread_latido.start()
 
-#        self._recuperarse()
+        self._recuperarse()
 
         self.colaSumTop.start_consuming(self.procesarMensaje)
         self._close_connections()
+        
+        thread_latido.join()
 
 
     def manejarSigterm(self) -> None:
@@ -135,7 +135,6 @@ class SumTop:
         self.colaSumTop.close()
         for i in range(TOTALTOPPARCIAL):
             self.colaTopParcial[i].close()
-
 
 
 def main() -> int:

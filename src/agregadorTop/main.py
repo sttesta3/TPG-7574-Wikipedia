@@ -1,4 +1,5 @@
 import os
+import uuid
 import signal
 import logging
 import traceback
@@ -57,7 +58,7 @@ class AgregadorTop:
         self.colaTopGlobal = [MessageMiddlewareQueue(MOMHOST, COLATOPGLOBAL + "_" + str(i)) for i in range(TOTALTOPGLOBAL)]
          
         self.wal = Wal()
-        self.clientes = {}
+        self.clientes : dict[uuid.UUID, PalabrasPorIdioma] = {}
         self.contador = contadorEof(TOTALSUMTOP)
 
 

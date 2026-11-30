@@ -111,7 +111,7 @@ class AgregadorTop:
             self.contador.finalizar(mensaje.clienteId)
 
 
-    def _procesarMensaje(self, bytes):
+    def _procesarMensaje(self, bytes: bytes):
         mensaje = recvMensajeSistema(bytes)
 
         if isinstance(mensaje, FinMensajeSistema):
@@ -151,6 +151,7 @@ class AgregadorTop:
 
             for logBytes in self.wal.recuperarMensajes():
                 self._procesarMensaje(logBytes)
+                
         except Exception as e:
             logging.error(e)
             logging.error(traceback.format_exc())

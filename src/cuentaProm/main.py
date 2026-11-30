@@ -94,7 +94,7 @@ class CuentaProm:
         self.clientes[clienteId] = estado_cliente
 
 
-    def _procesarMensaje(self, bytes):
+    def _procesarMensaje(self, bytes: bytes):
         mensaje = recvMensajeSistema(bytes)
         if self.contador.yaFinalizado(mensaje.clienteId) or self.contador.yaProcesado(mensaje.clienteId, mensaje.secuencia):
             logging.debug(f"Descarto mensaje de {mensaje.clienteId}: cliente ya finalizado")
@@ -133,6 +133,7 @@ class CuentaProm:
 
             for logBytes in self.wal.recuperarMensajes():
                 self._procesarMensaje(logBytes)
+                
         except Exception as e:
             logging.error(e)
             logging.error(traceback.format_exc())

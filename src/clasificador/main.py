@@ -60,22 +60,27 @@ class Clasificador:
         self.contador.finalizar(clienteId)
 
 
+    def _procesarMensaje(self, bytes: bytes):
+        mensaje = recvMensajeSistema(bytes)
+        if isinstance(mensaje, FinMensajeSistema):
+            if self.contador.eofRecibido(mensaje.clienteId, mensaje.origen):
+                self._finalizarCliente(mensaje)
+        if isinstance(mensaje, ClienteMuertoMensajeSistema):
+            for cola in self.colaImgDescarga + self.colaTransformador:
+                cola.send(bytes)
+        elif self.contador.yaFinalizado(mensaje.clienteId) or self.contador.yaProcesado(mensaje.clienteId, mensaje.secuencia):
+            logging.info(f"Descarto lote {mensaje.secuencia} de {mensaje.clienteId}")
+        else:
+            self._procesarData(mensaje)
+            self.contador.procesado(mensaje.clienteId, mensaje.secuencia)
+
+
     def procesarMensaje(self, bytes, ack, nack):
         try:
-            mensaje = recvMensajeSistema(bytes)
+            
             self.wal.guardarMensaje(bytes)
 
-            if isinstance(mensaje, FinMensajeSistema):
-                if self.contador.eofRecibido(mensaje.clienteId, mensaje.origen):
-                    self._finalizarCliente(mensaje)
-            if isinstance(mensaje, ClienteMuertoMensajeSistema):
-                for cola in self.colaImgDescarga + self.colaTransformador:
-                    cola.send(bytes)
-            elif self.contador.yaFinalizado(mensaje.clienteId) or self.contador.yaProcesado(mensaje.clienteId, mensaje.secuencia):
-                logging.info(f"Descarto lote {mensaje.secuencia} de {mensaje.clienteId}")
-            else:
-                self._procesarData(mensaje)
-                self.contador.procesado(mensaje.clienteId, mensaje.secuencia)
+            self._procesarMensaje(bytes)
             
             if self.wal.tiempoDeCheckpoint():
                 self.wal.guardarEstado({}, self.contador.state())
@@ -93,19 +98,11 @@ class Clasificador:
             self.contador.load_state(contador)
 
             for logBytes in self.wal.recuperarMensajes():
-                log = recvMensajeSistema(logBytes)
+                self._procesarMensaje(logBytes)
 
-                if isinstance(log, FinMensajeSistema):
-                    if self.contador.eofRecibido(log.clienteId, log.origen):
-                        self._finalizarCliente(log.clienteId)
-                        self.contador.finalizar(log.clienteId)
-                elif self.contador.yaFinalizado(log.clienteId) or self.contador.yaProcesado(log.clienteId, log.secuencia):
-                    logging.debug(f"Descarto lote {log.secuencia} de {log.clienteId}")
-                else:
-                    self.contador.procesado(log.clienteId, log.secuencia)
-                    self._procesarData(log)
         except Exception as e:
-            print(e)
+            logging.error(e)
+            logging.error(traceback.format_exc())
 
 
     def iniciar(self):

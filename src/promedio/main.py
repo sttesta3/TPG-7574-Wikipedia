@@ -1,4 +1,5 @@
 import os
+import uuid
 import signal
 import logging
 import traceback
@@ -15,25 +16,27 @@ COLAPROMEDIO = os.environ["COLAPROMEDIO"]
 COLACUENTAPROM = os.environ["COLACUENTAPROM"]
 TOTALCUENTAPROM = int(os.environ["TOTALCUENTAPROM"])
 TOTALTRANSFORMADORES = int(os.environ["TOTALTRANSFORMADORES"])
+
 ID = os.environ["ID"]
 
 SUMA = 0
 CUENTA = 1
-CUENTA_INICIAL = 0
+
 
 class Promedio:
     def __init__(self):
-        self.clientes = {}
-        self.contador = contadorEof(TOTALTRANSFORMADORES)
         self.colaPromedio = MessageMiddlewareQueue(MOMHOST, COLAPROMEDIO + "_" + ID)
         self.colaCuentaProm = [MessageMiddlewareQueue(MOMHOST, COLACUENTAPROM + "_" + str(i)) for i in range(TOTALCUENTAPROM)]
 
+        self.clientes: dict[uuid.UUID, list[int]] = {}
+
         self.wal = Wal()
+        self.contador = contadorEof(TOTALTRANSFORMADORES)
 
 
     def _estado(self, clienteId: str) -> list:
         if clienteId not in self.clientes:
-            self.clientes[clienteId] = [0, CUENTA_INICIAL]
+            self.clientes[clienteId] = [0, 0]
         return self.clientes[clienteId]
 
 
@@ -50,9 +53,9 @@ class Promedio:
         if self.contador.eofRecibido(mensaje.clienteId, mensaje.origen):
             estado = self._estado(clienteId)
             promedio = estado[SUMA] // estado[CUENTA]
-            logging.info(f"Total: {estado[SUMA]}")
-            logging.info(f"Cuenta: {estado[CUENTA]}")
-            logging.info(f"Promedio : {promedio}")
+            logging.error(f"Total: {estado[SUMA]}")
+            logging.error(f"Cuenta: {estado[CUENTA]}")
+            logging.error(f"Promedio : {promedio}")
 
             # Todos los cuentaProm necesitan el promedio para filtrar sus articulos
             for cola in self.colaCuentaProm:
@@ -61,7 +64,22 @@ class Promedio:
             self.contador.finalizar(mensaje.clienteId)
             del self.clientes[clienteId]
         
+
+    def _procesarMensaje(self, bytes):
+        mensaje = recvMensajeSistema(bytes)
     
+        if isinstance(mensaje, FinMensajeSistema):
+            self._procesarEOF(mensaje)
+        elif self.contador.yaFinalizado(mensaje.clienteId) or self.contador.yaProcesado(mensaje.clienteId, mensaje.secuencia):
+            logging.debug(f"Descarto lote {mensaje.secuencia} de {mensaje.clienteId}")    
+        elif isinstance(mensaje, ClienteMuertoMensajeSistema):
+            del self.clientes[mensaje.clienteId]
+            self.colaCuentaProm.send(bytes)
+        else:
+            self._procesarData(mensaje)
+            self.contador.procesado(mensaje.clienteId, mensaje.secuencia)
+    
+
     def procesarMensaje(self, bytes, ack, nack):
         try:
             self.wal.guardarMensaje(bytes)
@@ -71,36 +89,23 @@ class Promedio:
                 self.wal.guardarEstado(self.clientes, self.contador.state())            
             ack()
         except Exception as e:
-            logging.info(e)
-            logging.info(traceback.format_exc())
+            logging.error(e)
+            logging.error(traceback.format_exc())
             nack()
 
-    def _procesarMensaje(self, bytes):
-        mensaje = recvMensajeSistema(bytes)
-    
-        if isinstance(mensaje, FinMensajeSistema):
-            self._procesarEOF(mensaje)
-        elif self.contador.yaFinalizado(mensaje.clienteId) or self.contador.yaProcesado(mensaje.clienteId, mensaje.secuencia):
-            logging.info(f"Descarto lote {mensaje.secuencia} de {mensaje.clienteId}")    
-        elif isinstance(mensaje, ClienteMuertoMensajeSistema):
-            del self.clientes[mensaje.clienteId]
-            self.colaCuentaProm.send(bytes)
-        else:
-            self._procesarData(mensaje)
-            self.contador.procesado(mensaje.clienteId, mensaje.secuencia)
 
     def _recuperarse(self):
         try:
             self.clientes, contador = self.wal.recuperarEstadoPromedio()
-            logging.debug(f"Recupero {self.clientes}\n{contador}")
             self.contador.load_state(contador)
 
             for logBytes in self.wal.recuperarMensajes():
                 self._procesarMensaje(logBytes)
-            logging.debug(f"Estado final {self.clientes}\n{contador}")
+            
         except Exception as e:
-            print(f"{e}")
-            print(traceback.format_exc())
+            logging.error(e)
+            logging.error(traceback.format_exc())
+
 
     def iniciar(self):
         latido = Latido(self.colaPromedio.connection)
@@ -111,6 +116,8 @@ class Promedio:
 
         self.colaPromedio.start_consuming(self.procesarMensaje)
         self._close_connections()
+
+        thread_latido.join()
 
 
     def manejarSigterm(self) -> None:

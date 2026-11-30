@@ -3,24 +3,25 @@ import signal
 import logging
 import traceback
 import threading
+from wal import Wal
 from latido import Latido
 from contadorEof import contadorEof
-from wal import Wal
 from middleware import MessageMiddlewareQueue
 from protocolo.mensajesSistema import recvMensajeSistema, FinMensajeSistema, PalabrasLoteMensajeSistema, PalabrasMensajeSistema, Respuesta3MensajeSistema, ETAPA_AGREGADOR, origenGateway, ClienteMuertoMensajeSistema
-import json 
-import sys 
+
 
 MOMHOST = os.environ["MOMHOST"]
 COLASUMTOP = os.environ["COLASUMTOP"]
-COLARESPUESTAS = os.environ["COLARESPUESTAS"]
-COLATOPPARCIAL = os.environ["COLATOPPARCIAL"]
 COLATOPGLOBAL = os.environ["COLATOPGLOBAL"]
 TOTALSUMTOP = int(os.environ["TOTALSUMTOP"])
+COLARESPUESTAS = os.environ["COLARESPUESTAS"]
+COLATOPPARCIAL = os.environ["COLATOPPARCIAL"]
 TOTALTOPGLOBAL = int(os.environ["TOTALTOPGLOBAL"])
-TOP_SIZE=20
-LOTE = int(os.environ.get("LOTE",100))
+
+TOP_SIZE = 20
 ID = os.environ["ID"]
+LOTE = int(os.environ.get("LOTE",100))
+
 
 class PalabrasPorIdioma:
     def __init__(self, palabras: dict[str,list] | None = None):
@@ -41,31 +42,29 @@ class PalabrasPorIdioma:
         self.palabras[palabra] = actual
         return duplicada
 
+
     def mergeTop(self) -> dict[str, int]:
         result = {}
         for clave, valor in self.palabras.items():
             result[clave] = valor[0]
         return result
 
-    def serialize(self) -> dict[str, list]:
-        return self.palabras
-
-    def deserialize(self, palabras: dict[str, list]): 
-        self.palabras = palabras 
 
 class AgregadorTop:
     def __init__(self):
+        self.colaRespuestas = MessageMiddlewareQueue(MOMHOST, COLARESPUESTAS)
         self.colaTopParcial = MessageMiddlewareQueue(MOMHOST, COLATOPPARCIAL + "_" + str(ID))
         self.colaTopGlobal = [MessageMiddlewareQueue(MOMHOST, COLATOPGLOBAL + "_" + str(i)) for i in range(TOTALTOPGLOBAL)]
-        self.colaRespuestas = MessageMiddlewareQueue(MOMHOST, COLARESPUESTAS)
          
+        self.wal = Wal()
         self.clientes = {}
         self.contador = contadorEof(TOTALSUMTOP)
-        self.wal = Wal()
+
 
     def _procesarData(self, mensajes: PalabrasLoteMensajeSistema) -> None:
         mensaje = mensajes.mensajes[0]
         clienteId = mensajes.clienteId
+
         if clienteId not in self.clientes:
             self.clientes[clienteId] = PalabrasPorIdioma()
 
@@ -81,6 +80,7 @@ class AgregadorTop:
                     self.colaRespuestas.send(mensaje_salida)
                     duplicadas = []
                     tanda += 1
+
         if len(duplicadas) > 0:
             idRespuesta = (ETAPA_AGREGADOR, int(ID), mensajes.secuencia, tanda)
             mensaje_salida = Respuesta3MensajeSistema(clienteId, duplicadas, idRespuesta).aBytes()
@@ -91,6 +91,7 @@ class AgregadorTop:
         top = sorted(palabras.items(), key=lambda item: item[1], reverse=True)
         return dict(top[:TOP_SIZE])
 
+
     def _procesarEOF(self, mensaje: FinMensajeSistema) -> None:
         if self.contador.eofRecibido(mensaje.clienteId, mensaje.origen) and mensaje.clienteId in self.clientes:
             palabras = self.clientes.pop(mensaje.clienteId)
@@ -100,27 +101,13 @@ class AgregadorTop:
 
             nodo = mensaje.clienteId.int % TOTALTOPGLOBAL
             mensaje_top_global = PalabrasLoteMensajeSistema(mensaje.clienteId, [PalabrasMensajeSistema( palabras=self._top20(palabras.mergeTop()), url="", lenguaje=0)], int(ID)).aBytes()
-#            print(mensaje_top_global)
+
             self.colaTopGlobal[nodo].send(mensaje_top_global)
             
             mensaje_eof = FinMensajeSistema(mensaje.clienteId, origen=int(ID)).aBytes()
             self.colaTopGlobal[nodo].send(mensaje_eof)
 
             self.contador.finalizar(mensaje.clienteId)
-
-    def procesarMensaje(self, bytes, ack, nack):
-        try:
-            
-            self.wal.guardarMensaje(bytes)
-            self._procesarMensaje(bytes)
-            
-            if self.wal.tiempoDeCheckpoint():
-                self.wal.guardarEstado(self.clientes, self.contador.state())
-            ack()
-        except Exception as e:
-            logging.warning(e)
-            logging.warning(traceback.format_exc())
-            nack()
 
 
     def _procesarMensaje(self, bytes):
@@ -139,21 +126,33 @@ class AgregadorTop:
             self.contador.procesado(mensaje.clienteId, mensaje.secuencia)
 
 
-    def _loadEstadoRecuperado(self, estado): 
-        for cliente, palabras in estado.items() : 
-            self.clientes[cliente] = PalabrasPorIdioma(palabras)
+    def procesarMensaje(self, bytes, ack, nack):
+        try:
+            
+            self.wal.guardarMensaje(bytes)
+            self._procesarMensaje(bytes)
+            
+            if self.wal.tiempoDeCheckpoint():
+                self.wal.guardarEstado(self.clientes, self.contador.state())
+            ack()
+        except Exception as e:
+            logging.error(e)
+            logging.error(traceback.format_exc())
+            nack()
+
 
     def _recuperarse(self):
         try:
             estado, contador = self.wal.recuperarEstadoPromedio()
             self._loadEstadoRecuperado(estado) 
-            self.contador.load_state(contador)
+            for cliente, palabras in contador.items() : 
+                self.clientes[cliente] = PalabrasPorIdioma(palabras)
 
             for logBytes in self.wal.recuperarMensajes():
                 self._procesarMensaje(logBytes)
         except Exception as e:
-            print(f"{e}")
-            print(traceback.format_exc())
+            logging.error(e)
+            logging.error(traceback.format_exc())
 
 
     def iniciar(self):        
@@ -165,6 +164,7 @@ class AgregadorTop:
 
         self.colaTopParcial.start_consuming(self.procesarMensaje)
         self._close_connections()
+        thread_latido.join()
 
 
     def manejarSigterm(self) -> None:
@@ -175,6 +175,8 @@ class AgregadorTop:
         self.colaTopParcial.close()
         for cola in self.colaTopGlobal:
             cola.close()
+
+        self.colaRespuestas.close()
 
 
 def main() -> int:

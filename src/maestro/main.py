@@ -34,7 +34,7 @@ class Maestro:
 
 
     async def reiniciarServicio(self, servicio):
-        print(f"reinicio {servicio}")
+        logging.info(f"reinicio {servicio}")
         subprocess.run(["docker", "restart", servicio], check=True)
         conectado = False
         while not conectado:
@@ -42,7 +42,7 @@ class Maestro:
                 reader, writer = await asyncio.open_connection(servicio, MAESTROPORT)
                 conectado = True
             except Exception as e:
-                logging.debug(f"no levanta {servicio}")
+                logging.info(f"no levanta {servicio}")
                 await asyncio.sleep(1)
 
         self.nodos[servicio].setearLargo(lambda: self.pedirLatido(servicio, writer, reader))
@@ -72,7 +72,7 @@ class Maestro:
                 self.nodos[servicio] = Timer()
                 asyncio.create_task(self.pedirLatido(servicio, writer, reader))
             except Exception as e:
-                logging.info(e)
+                logging.debug(e)
                 asyncio.create_task(self.reiniciarServicio(servicio))
         
         await asyncio.Event().wait()

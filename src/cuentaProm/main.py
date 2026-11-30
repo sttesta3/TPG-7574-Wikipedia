@@ -48,7 +48,7 @@ class CuentaProm:
         archivo = str(clienteId)
         if os.path.exists(archivo):
             with open(archivo, "r", encoding="utf-8") as f:
-                urls = []
+                urls = [0] * (MENSAJES_PARA_CHECKPOINT * LOTE)
                 data = {}
                 tanda = 0
                 i = 0
@@ -61,7 +61,7 @@ class CuentaProm:
                         i += 1
 
                         if len(data) == LOTE:
-                            idRespuesta = (ETAPA_CUENTAPROM, int(ID), 0, tanda) # TODO: el identificador de mensaje NO tiene que ser dado aca, debe ser puesto dentro del protocolo.
+                            idRespuesta = (ETAPA_CUENTAPROM, int(ID), 0, tanda)
                             self.colaRespuestas.send(Respuesta5MensajeSistema(clienteId, data, idRespuesta).aBytes())
                             data = {}
                             tanda += 1
@@ -105,7 +105,6 @@ class CuentaProm:
 
     def _procesarMensaje(self, bytes):
         mensaje = recvMensajeSistema(bytes)
-
         if self.contador.yaFinalizado(mensaje.clienteId):
             logging.info(f"Descarto mensaje de {mensaje.clienteId}: cliente ya finalizado")
         elif isinstance(mensaje, FinPromMensajeSistema):
@@ -134,6 +133,7 @@ class CuentaProm:
             ack()
         except Exception as e:
             logging.info(e)
+            logging.info(traceback.format_exc())
             nack()
 
     def iniciar(self):

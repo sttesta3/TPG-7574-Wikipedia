@@ -95,25 +95,6 @@ class ClienteMuertoMensajeSistema(MensajeSistema):
         self.clienteId = uuid.UUID(bytes)
 
 
-class AnuncioMensajeSistema(MensajeSistema):
-    def __init__(self, clienteId: uuid.UUID = None, secuencias: list[int] = None) -> None:
-        self.clienteId = clienteId
-        self.secuencias = secuencias
-
-    def aBytes(self) -> bytes:
-        mensajeBytes = ANUNCIO_MENSAJE
-        mensajeBytes += self.clienteId.bytes
-        mensajeBytes += len(self.secuencias).to_bytes(4, byteorder="big")
-        for secuencia in self.secuencias:
-            mensajeBytes += secuencia.to_bytes(4, byteorder="big")
-        return mensajeBytes
-
-    def deBytes(self, bytes: bytes) -> None:
-        self.clienteId = uuid.UUID(bytes=bytes[0:16])
-        cantidad = int.from_bytes(bytes[16:20], byteorder="big")
-        self.secuencias = [int.from_bytes(bytes[20+i*4:24+i*4], byteorder="big") for i in range(cantidad)]
-
-
 class LoteDataMensajeSistema(MensajeSistema):
     def __init__(self, clienteId: uuid.UUID = None, lote: list[DataMensaje] = None, secuencia: int = 0) -> None:
         self.clienteId = clienteId

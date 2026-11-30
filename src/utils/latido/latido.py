@@ -17,7 +17,6 @@ class Latido():
         self.socket.listen()
         while True:
             maestroSocket, _ = self.socket.accept()
-            print("se conecto un lider")
             while True:
                 try:
                     _ = safeRecv(maestroSocket, 1)

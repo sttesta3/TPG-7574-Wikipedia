@@ -42,7 +42,7 @@ class Maestro:
                 reader, writer = await asyncio.open_connection(servicio, MAESTROPORT)
                 conectado = True
             except Exception as e:
-                print(f"no levanta {servicio}")
+                logging.debug(f"no levanta {servicio}")
                 await asyncio.sleep(1)
 
         self.nodos[servicio].setearLargo(lambda: self.pedirLatido(servicio, writer, reader))
@@ -65,15 +65,13 @@ class Maestro:
             return
 
     async def controlar(self):
-        print("soy lider")
+        logging.debug("soy lider")
         for servicio in SERVICIOS.split(","):
             try:
                 reader, writer = await asyncio.open_connection(servicio, MAESTROPORT)
                 self.nodos[servicio] = Timer()
-                print(f"me conecto a {servicio}")
                 asyncio.create_task(self.pedirLatido(servicio, writer, reader))
             except Exception as e:
-                print(f"aaa{e}")
                 logging.info(e)
                 asyncio.create_task(self.reiniciarServicio(servicio))
         

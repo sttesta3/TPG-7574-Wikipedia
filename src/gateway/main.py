@@ -110,7 +110,7 @@ def recuperar(wal: Wal):
         colasDatos = [MessageMiddlewareQueue(MOMHOST, COLADATOS + "_" + str(i)) for i in range(TOTALCLASIFICADORES)]
 
         for clienteBytes in wal.recuperarMensajes():
-            clienteId = uuid.UUID(bytes: clienteBytes)
+            clienteId = uuid.UUID(bytes = clienteBytes)
             for cola in colasDatos:
                 cola.send(ClienteMuertoMensajeSistema(clienteId).aBytes())
     except Exception as e:

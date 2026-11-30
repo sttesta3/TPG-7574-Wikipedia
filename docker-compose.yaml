@@ -20,14 +20,14 @@ services:
       - MOMHOST=rabbitmq
       - COLADATOS=EntradaDatos
       - COLARESPUESTAS=Respuestas
-      - LOTE=256
+      - LOTE=64
+      - TOTALCLASIFICADORES=3
       - TOTALCLASIFEOF=3
-      - TOTALIMGEOF=2
+      - TOTALIMGEOF=1
       - TOTALAGRTOPEOF=3
       - TOTALTOPEOF=1
       - TOTALCUENTAPROMEOF=3
-      - TOTALCLASIFICADORES=3
-
+      - LATIDOPORT=6060
     healthcheck:
       test: ['CMD', 'python3', '-c', "import socket; s=socket.create_connection(('127.0.0.1', 8000), timeout=2); s.close()"]
       interval: 2s
@@ -72,67 +72,10 @@ services:
     - TOTALDATASETSFR=1
     - GATEWAYHOST=gateway
     - GATEWAYPORT=8000
-    - LOTE=256
+    - LOTE=64
     - PYTHONUNBUFFERED=1
     - ID=0
     - DATASETINICIO=0
-    volumes:
-    - ./datasets:/datasets
-    - ./output:/output
-
-  cliente_2:
-    build:
-      context: ./src/
-      dockerfile: cliente/Dockerfile
-    container_name: cliente_2
-    depends_on:
-      gateway:
-        condition: service_healthy
-#    deploy:
-#      resources:
-#        limits:
-#          cpus: "0.5"
-#          memory: 512M
-    environment:
-    - DATASETPATHEN=/datasets/enwiki_namespace_0_
-    - DATASETPATHFR=/datasets/frwiki_namespace_0_
-    - TOTALDATASETSEN=1
-    - TOTALDATASETSFR=1
-    - GATEWAYHOST=gateway
-    - GATEWAYPORT=8000
-    - LOTE=256
-    - PYTHONUNBUFFERED=1
-    - ID=2
-    - DATASETINICIO=2
-    volumes:
-    - ./datasets:/datasets
-    - ./output:/output
-
-
-  cliente_3:
-    build:
-      context: ./src/
-      dockerfile: cliente/Dockerfile
-    container_name: cliente_3
-    depends_on:
-      gateway:
-        condition: service_healthy
-#    deploy:
-#      resources:
-#        limits:
-#          cpus: "0.5"
-#          memory: 512M
-    environment:
-    - DATASETPATHEN=/datasets/enwiki_namespace_0_
-    - DATASETPATHFR=/datasets/frwiki_namespace_0_
-    - TOTALDATASETSEN=1
-    - TOTALDATASETSFR=1
-    - GATEWAYHOST=gateway
-    - GATEWAYPORT=8000
-    - LOTE=256
-    - PYTHONUNBUFFERED=1
-    - ID=3
-    - DATASETINICIO=3
     volumes:
     - ./datasets:/datasets
     - ./output:/output
@@ -157,8 +100,11 @@ services:
       - COLAIMGDESCARGA=ImgDescarga
       - COLATRANSFORMADOR=ColaTransformador
       - TOTALTRANSFORMADORES=3
-      - TOTALIMGDESCARGADORES=2
+      - TOTALIMGDESCARGADORES=1
       - ID=0
+      - LATIDOPORT=6060
+    volumes:
+      - state-clasificador_0:/states
 
   clasificador_1:
     build:
@@ -172,8 +118,6 @@ services:
           condition: service_started
         nodo-base:
           condition: service_started
-        clasificador_0:
-          condition: service_started
     environment:
       - PYTHONUNBUFFERED=1
       - MOMHOST=rabbitmq
@@ -182,8 +126,11 @@ services:
       - COLAIMGDESCARGA=ImgDescarga
       - COLATRANSFORMADOR=ColaTransformador
       - TOTALTRANSFORMADORES=3
-      - TOTALIMGDESCARGADORES=2
+      - TOTALIMGDESCARGADORES=1
       - ID=1
+      - LATIDOPORT=6060
+    volumes:
+      - state-clasificador_1:/states
 
   clasificador_2:
     build:
@@ -197,8 +144,6 @@ services:
           condition: service_started
         nodo-base:
           condition: service_started
-        clasificador_1:
-          condition: service_started
     environment:
       - PYTHONUNBUFFERED=1
       - MOMHOST=rabbitmq
@@ -207,8 +152,11 @@ services:
       - COLAIMGDESCARGA=ImgDescarga
       - COLATRANSFORMADOR=ColaTransformador
       - TOTALTRANSFORMADORES=3
-      - TOTALIMGDESCARGADORES=2
+      - TOTALIMGDESCARGADORES=1
       - ID=2
+      - LATIDOPORT=6060
+    volumes:
+      - state-clasificador_2:/states
 
   img_descargador_0:
     build:
@@ -233,38 +181,13 @@ services:
       - MOMHOST=rabbitmq
       - COLARESPUESTAS=Respuestas
       - COLAIMGDESCARGA=ImgDescarga
-      - MAXCLIENTES=1
-      - DESCARGASPORMINUTO=75
       - TOTALCLASIFICADORES=3
+      - MAXCLIENTES=1
+      - DESCARGASPORMINUTO=150
       - ID=0
-
-  img_descargador_1:
-    build:
-      context: ./src/
-      dockerfile: imgDescargador/Dockerfile
-    container_name: img_descargador_1
-    depends_on:
-        rabbitmq:
-          condition: service_healthy
-        gateway:
-          condition: service_started
-        nodo-base:
-          condition: service_started
-        clasificador_0:
-          condition: service_started
-        clasificador_1:
-          condition: service_started
-        clasificador_2:
-          condition: service_started
-    environment:
-      - PYTHONUNBUFFERED=1
-      - MOMHOST=rabbitmq
-      - COLARESPUESTAS=Respuestas
-      - COLAIMGDESCARGA=ImgDescarga
-      - MAXCLIENTES=1
-      - DESCARGASPORMINUTO=75
-      - TOTALCLASIFICADORES=3
-      - ID=1
+      - LATIDOPORT=6060
+    volumes:
+      - state-img_descargador_0:/states
 
   transformador_0:
     build:
@@ -291,11 +214,14 @@ services:
       - COLASUMTOP=ColaSumTop
       - COLAPROMEDIO=ColaPromedio
       - COLACUENTAPROM=ColaCuentaProm
+      - TOTALCLASIFICADORES=3
       - TOTALCUENTAPROM=3
       - TOTALSUMTOP=3
       - TOTALPROMEDIO=3
-      - TOTALCLASIFICADORES=3
       - ID=0
+      - LATIDOPORT=6060
+    volumes:
+      - state-transformador_0:/states
 
   transformador_1:
     build:
@@ -322,11 +248,14 @@ services:
       - COLASUMTOP=ColaSumTop
       - COLAPROMEDIO=ColaPromedio
       - COLACUENTAPROM=ColaCuentaProm
+      - TOTALCLASIFICADORES=3
       - TOTALCUENTAPROM=3
       - TOTALSUMTOP=3
       - TOTALPROMEDIO=3
-      - TOTALCLASIFICADORES=3
       - ID=1
+      - LATIDOPORT=6060
+    volumes:
+      - state-transformador_1:/states
 
   transformador_2:
     build:
@@ -353,11 +282,14 @@ services:
       - COLASUMTOP=ColaSumTop
       - COLAPROMEDIO=ColaPromedio
       - COLACUENTAPROM=ColaCuentaProm
+      - TOTALCLASIFICADORES=3
       - TOTALCUENTAPROM=3
       - TOTALSUMTOP=3
       - TOTALPROMEDIO=3
-      - TOTALCLASIFICADORES=3
       - ID=2
+      - LATIDOPORT=6060
+    volumes:
+      - state-transformador_2:/states
 
   promedio_0:
     build:
@@ -391,6 +323,9 @@ services:
       - TOTALCUENTAPROM=3
       - TOTALTRANSFORMADORES=3
       - ID=0
+      - LATIDOPORT=6060
+    volumes:
+      - state-promedio_0:/states
 
   promedio_1:
     build:
@@ -424,6 +359,9 @@ services:
       - TOTALCUENTAPROM=3
       - TOTALTRANSFORMADORES=3
       - ID=1
+      - LATIDOPORT=6060
+    volumes:
+      - state-promedio_1:/states
 
   promedio_2:
     build:
@@ -457,6 +395,9 @@ services:
       - TOTALCUENTAPROM=3
       - TOTALTRANSFORMADORES=3
       - ID=2
+      - LATIDOPORT=6060
+    volumes:
+      - state-promedio_2:/states
 
   cuenta_prom_0:
     build:
@@ -485,10 +426,13 @@ services:
     environment:
       - PYTHONUNBUFFERED=1
       - MOMHOST=rabbitmq
+      - LATIDOPORT=6060
       - COLACUENTAPROM=ColaCuentaProm
       - COLARESPUESTAS=Respuestas
-      - ID=0
       - TOTALTRANSFORMADORES=3
+      - ID=0
+    volumes:
+      - state-cuenta_prom_0:/states
 
   cuenta_prom_1:
     build:
@@ -517,10 +461,13 @@ services:
     environment:
       - PYTHONUNBUFFERED=1
       - MOMHOST=rabbitmq
+      - LATIDOPORT=6060
       - COLACUENTAPROM=ColaCuentaProm
       - COLARESPUESTAS=Respuestas
-      - ID=1
       - TOTALTRANSFORMADORES=3
+      - ID=1
+    volumes:
+      - state-cuenta_prom_1:/states
 
   cuenta_prom_2:
     build:
@@ -549,10 +496,13 @@ services:
     environment:
       - PYTHONUNBUFFERED=1
       - MOMHOST=rabbitmq
+      - LATIDOPORT=6060
       - COLACUENTAPROM=ColaCuentaProm
       - COLARESPUESTAS=Respuestas
-      - ID=2
       - TOTALTRANSFORMADORES=3
+      - ID=2
+    volumes:
+      - state-cuenta_prom_2:/states
 
   sum_top_0:
     build:
@@ -575,11 +525,14 @@ services:
     environment:
       - PYTHONUNBUFFERED=1
       - MOMHOST=rabbitmq
+      - LATIDOPORT=6060
       - COLASUMTOP=ColaSumTop
       - COLATOPPARCIAL=ColaTopParcial
       - TOTALTOPPARCIAL=3
-      - ID=0
       - TOTALTRANSFORMADORES=3
+      - ID=0
+    volumes:
+      - state-sum_top_0:/states
 
   sum_top_1:
     build:
@@ -602,11 +555,14 @@ services:
     environment:
       - PYTHONUNBUFFERED=1
       - MOMHOST=rabbitmq
+      - LATIDOPORT=6060
       - COLASUMTOP=ColaSumTop
       - COLATOPPARCIAL=ColaTopParcial
       - TOTALTOPPARCIAL=3
-      - ID=1
       - TOTALTRANSFORMADORES=3
+      - ID=1
+    volumes:
+      - state-sum_top_1:/states
 
   sum_top_2:
     build:
@@ -629,11 +585,14 @@ services:
     environment:
       - PYTHONUNBUFFERED=1
       - MOMHOST=rabbitmq
+      - LATIDOPORT=6060
       - COLASUMTOP=ColaSumTop
       - COLATOPPARCIAL=ColaTopParcial
       - TOTALTOPPARCIAL=3
-      - ID=2
       - TOTALTRANSFORMADORES=3
+      - ID=2
+    volumes:
+      - state-sum_top_2:/states
 
   agregador_top_0:
     build:
@@ -656,6 +615,7 @@ services:
     environment:
       - PYTHONUNBUFFERED=1
       - MOMHOST=rabbitmq
+      - LATIDOPORT=6060
       - COLASUMTOP=ColaSumTop
       - COLARESPUESTAS=Respuestas
       - COLATOPPARCIAL=ColaTopParcial
@@ -663,6 +623,8 @@ services:
       - TOTALTOPGLOBAL=3
       - TOTALSUMTOP=3
       - ID=0
+    volumes:
+      - state-agregador_top_0:/states
 
   agregador_top_1:
     build:
@@ -685,6 +647,7 @@ services:
     environment:
       - PYTHONUNBUFFERED=1
       - MOMHOST=rabbitmq
+      - LATIDOPORT=6060
       - COLASUMTOP=ColaSumTop
       - COLARESPUESTAS=Respuestas
       - COLATOPPARCIAL=ColaTopParcial
@@ -692,6 +655,8 @@ services:
       - TOTALTOPGLOBAL=3
       - TOTALSUMTOP=3
       - ID=1
+    volumes:
+      - state-agregador_top_1:/states
 
   agregador_top_2:
     build:
@@ -714,6 +679,7 @@ services:
     environment:
       - PYTHONUNBUFFERED=1
       - MOMHOST=rabbitmq
+      - LATIDOPORT=6060
       - COLASUMTOP=ColaSumTop
       - COLARESPUESTAS=Respuestas
       - COLATOPPARCIAL=ColaTopParcial
@@ -721,6 +687,8 @@ services:
       - TOTALTOPGLOBAL=3
       - TOTALSUMTOP=3
       - ID=2
+    volumes:
+      - state-agregador_top_2:/states
 
   join_top_0:
     build:
@@ -743,10 +711,13 @@ services:
     environment:
       - PYTHONUNBUFFERED=1
       - MOMHOST=rabbitmq
+      - LATIDOPORT=6060
       - COLARESPUESTAS=Respuestas
       - COLATOPGLOBAL=ColaTopGlobal
       - TOTALTOPPARCIAL=3
       - ID=0
+    volumes:
+      - state-join_top_0:/states
 
   join_top_1:
     build:
@@ -769,10 +740,13 @@ services:
     environment:
       - PYTHONUNBUFFERED=1
       - MOMHOST=rabbitmq
+      - LATIDOPORT=6060
       - COLARESPUESTAS=Respuestas
       - COLATOPGLOBAL=ColaTopGlobal
       - TOTALTOPPARCIAL=3
       - ID=1
+    volumes:
+      - state-join_top_1:/states
 
   join_top_2:
     build:
@@ -795,47 +769,145 @@ services:
     environment:
       - PYTHONUNBUFFERED=1
       - MOMHOST=rabbitmq
+      - LATIDOPORT=6060
       - COLARESPUESTAS=Respuestas
       - COLATOPGLOBAL=ColaTopGlobal
       - TOTALTOPPARCIAL=3
       - ID=2
-
+    volumes:
+      - state-join_top_2:/states
 
   maestro_0:
     build:
       context: ./src/
       dockerfile: maestro/Dockerfile
     container_name: maestro_0
-    # Deberia depender de todos los servicios
+    depends_on:
+        rabbitmq:
+          condition: service_healthy
+        gateway:
+          condition: service_started
+        nodo-base:
+          condition: service_started
+        clasificador_0:
+          condition: service_started
+        transformador_0:
+          condition: service_started
+        join_top_0:
+          condition: service_started
+        agregador_top_0:
+          condition: service_started
+        sum_top_0:
+          condition: service_started
+        cuenta_prom_0:
+          condition: service_started
+        promedio_0:
+          condition: service_started
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
     environment:
       - PYTHONUNBUFFERED=1
       - ID=0
       - RAFTPORT=5050
       - RAFTHOSTS=maestro_1,maestro_2
       - CANTIDADNODOS=3
+      - MAESTROPORT=6060
+      - SERVICIOS=clasificador_0,clasificador_1,clasificador_2,transformador_0,transformador_1,transformador_2,img_descargador_0,promedio_0,promedio_1,promedio_2,cuenta_prom_0,cuenta_prom_1,cuenta_prom_2,sum_top_0,sum_top_1,sum_top_2,agregador_top_0,agregador_top_1,agregador_top_2,join_top_0,join_top_1,join_top_2
 
   maestro_1:
     build:
       context: ./src/
       dockerfile: maestro/Dockerfile
     container_name: maestro_1
-    # Deberia depender de todos los servicios
+    depends_on:
+        rabbitmq:
+          condition: service_healthy
+        gateway:
+          condition: service_started
+        nodo-base:
+          condition: service_started
+        clasificador_0:
+          condition: service_started
+        transformador_0:
+          condition: service_started
+        join_top_0:
+          condition: service_started
+        agregador_top_0:
+          condition: service_started
+        sum_top_0:
+          condition: service_started
+        cuenta_prom_0:
+          condition: service_started
+        promedio_0:
+          condition: service_started
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
     environment:
-      - PYTHONUNBUFFERED=1 
+      - PYTHONUNBUFFERED=1
       - ID=1
       - RAFTPORT=5050
       - RAFTHOSTS=maestro_0,maestro_2
       - CANTIDADNODOS=3
+      - MAESTROPORT=6060
+      - SERVICIOS=clasificador_0,clasificador_1,clasificador_2,transformador_0,transformador_1,transformador_2,img_descargador_0,promedio_0,promedio_1,promedio_2,cuenta_prom_0,cuenta_prom_1,cuenta_prom_2,sum_top_0,sum_top_1,sum_top_2,agregador_top_0,agregador_top_1,agregador_top_2,join_top_0,join_top_1,join_top_2
 
   maestro_2:
     build:
       context: ./src/
       dockerfile: maestro/Dockerfile
     container_name: maestro_2
-    # Deberia depender de todos los servicios
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      gateway:
+        condition: service_started
+      nodo-base:
+        condition: service_started
+      clasificador_0:
+        condition: service_started
+      transformador_0:
+        condition: service_started
+      join_top_0:
+        condition: service_started
+      agregador_top_0:
+        condition: service_started
+      sum_top_0:
+        condition: service_started
+      cuenta_prom_0:
+        condition: service_started
+      promedio_0:
+        condition: service_started
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
     environment:
       - PYTHONUNBUFFERED=1
       - ID=2
       - RAFTPORT=5050
       - RAFTHOSTS=maestro_0,maestro_1
       - CANTIDADNODOS=3
+      - MAESTROPORT=6060
+      - SERVICIOS=clasificador_0,clasificador_1,clasificador_2,transformador_0,transformador_1,transformador_2,img_descargador_0,promedio_0,promedio_1,promedio_2,cuenta_prom_0,cuenta_prom_1,cuenta_prom_2,sum_top_0,sum_top_1,sum_top_2,agregador_top_0,agregador_top_1,agregador_top_2,join_top_0,join_top_1,join_top_2
+
+volumes:
+  state-clasificador_0:
+  state-clasificador_1:
+  state-clasificador_2:
+  state-img_descargador_0:
+  state-transformador_0:
+  state-transformador_1:
+  state-transformador_2:
+  state-promedio_0:
+  state-promedio_1:
+  state-promedio_2:
+  state-cuenta_prom_0:
+  state-cuenta_prom_1:
+  state-cuenta_prom_2:
+  state-sum_top_0:
+  state-sum_top_1:
+  state-sum_top_2:
+  state-agregador_top_0:
+  state-agregador_top_1:
+  state-agregador_top_2:
+  state-join_top_0:
+  state-join_top_1:
+  state-join_top_2:

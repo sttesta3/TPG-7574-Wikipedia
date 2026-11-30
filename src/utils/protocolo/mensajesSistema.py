@@ -47,6 +47,8 @@ def idRespuestaDeBytes(bytes: bytes) -> tuple:
     indice = int.from_bytes(bytes[12:16], byteorder="big")
     return (etapa, nodo, secuencia, indice)
 
+CLIENTE_MUERTO_MENSAJE = b'\x0E'
+
 
 class MensajeSistema(ABC):
     @abstractmethod
@@ -77,6 +79,20 @@ class FinMensajeSistema(MensajeSistema):
         self.totalMsg = int.from_bytes(bytes[0:4], byteorder="big")
         self.clienteId = uuid.UUID(bytes = bytes[4:20])
         self.origen = int.from_bytes(bytes[20:24], byteorder="big")
+
+
+class ClienteMuertoMensajeSistema(MensajeSistema):
+    def __init__(self, clienteId: uuid.UUID = None) -> None:
+        self.clienteId = clienteId  
+
+    def aBytes(self) -> bytes:
+        mensajeBytes = CLIENTE_MUERTO_MENSAJE
+        mensajeBytes += self.clienteId.bytes
+        return mensajeBytes
+    
+
+    def deBytes(self, bytes):
+        self.clienteId = uuid.UUID(bytes)
 
 
 class LoteDataMensajeSistema(MensajeSistema):
@@ -670,6 +686,8 @@ def recvMensajeSistema(mensaje: bytes) -> MensajeSistema:
         rta = Respuesta4MensajeSistema()
     elif type == RESPUESTA5_MENSAJE:
         rta = Respuesta5MensajeSistema()
+    elif type == CLIENTE_MUERTO_MENSAJE:
+        rta = ClienteMuertoMensajeSistema()
     else:
         rta = None
     

@@ -1,14 +1,17 @@
 import os
 import re
-import logging
-import sys
 import nltk
 import signal
+import logging
+import threading
 import traceback
+from wal import Wal 
+from latido import Latido
 from nltk.corpus import stopwords
-from protocolo.mensajesSistema import recvMensajeSistema, FinMensajeSistema, TransformadorLoteMensajeSistema, PalabrasMensajeSistema, CantidadPalabraMensajeSistema, PalabrasLoteMensajeSistema, CantidadPalabrasLoteMensajeSistema
-from middleware import MessageMiddlewareQueue
 from contadorEof import contadorEof
+from middleware import MessageMiddlewareQueue
+from protocolo.mensajesSistema import recvMensajeSistema, FinMensajeSistema,ClienteMuertoMensajeSistema, TransformadorLoteMensajeSistema, PalabrasMensajeSistema, CantidadPalabraMensajeSistema, PalabrasLoteMensajeSistema, CantidadPalabrasLoteMensajeSistema
+
 
 MOMHOST = os.environ["MOMHOST"]
 COLATRANSFORMADOR = os.environ["COLATRANSFORMADOR"]
@@ -34,6 +37,8 @@ class Transformador:
         self.colaPromedio = [MessageMiddlewareQueue(MOMHOST, COLAPROMEDIO + "_" + str(i)) for i in range(TOTALPROMEDIO)]
 
         self.contador = contadorEof(TOTALCLASIFICADORES)
+
+        self.wal = Wal()
 
 
     def _resumenAPalabras(self, resumen: str) -> dict[str]:
@@ -90,16 +95,24 @@ class Transformador:
     def procesarMensaje(self, bytes, ack, nack):
         try:
             mensaje = recvMensajeSistema(bytes)
+            self.wal.guardarMensaje(bytes)
+
             if isinstance(mensaje, FinMensajeSistema):
                 if self.contador.eofRecibido(mensaje.clienteId, mensaje.origen):
                     self._finalizarCliente(mensaje)
-            elif self.contador.yaFinalizado(mensaje.clienteId):
-                logging.info(f"Descarto lote {mensaje.secuencia} de {mensaje.clienteId}: cliente ya finalizado")
-            elif self.contador.yaProcesado(mensaje.clienteId, mensaje.secuencia):
-                logging.info(f"Descarto lote {mensaje.secuencia} de {mensaje.clienteId}: duplicado")
+            elif self.contador.yaFinalizado(mensaje.clienteId) or self.contador.yaProcesado(mensaje.clienteId, mensaje.secuencia):
+                logging.info(f"Descarto lote {mensaje.secuencia} de {mensaje.clienteId}")
+            elif isinstance(mensaje, ClienteMuertoMensajeSistema):
+                self.colaCuentaProm.send(bytes)
+                self.colaSumTop.send(bytes)
+                for i in range(TOTALPROMEDIO):
+                    self.colaPromedio[i].send(bytes)
             else:
                 self._procesarData(mensaje)
                 self.contador.procesado(mensaje.clienteId, mensaje.secuencia)
+
+            if self.wal.tiempoDeCheckpoint():
+                self.wal.guardarEstado({}, self.contador.state())
             ack()
         except Exception as e:
             logging.info(e)
@@ -107,7 +120,33 @@ class Transformador:
             nack()
 
 
+    def _recuperarse(self):
+        try:
+            _, contador = self.wal.recuperarEstado()
+            self.contador.load_state(contador)
+
+            for logBytes in self.wal.recuperarMensajes():
+                log = recvMensajeSistema(logBytes)
+
+                if isinstance(log, FinMensajeSistema):
+                    if self.contador.eofRecibido(log.clienteId, log.origen):
+                        self._finalizarCliente(log.clienteId)
+                        self.contador.finalizar(log.clienteId)
+                elif self.contador.yaFinalizado(log.clienteId) or self.contador.yaProcesado(log.clienteId, log.secuencia):
+                    logging.debug(f"Descarto lote {log.secuencia} de {log.clienteId}")
+                else:
+                    self.contador.procesado(log.clienteId, log.secuencia)
+                    self._procesarData(log)
+        except Exception as e:
+            print(f"{e}")
+            print(traceback.format_exc())
+    
+
     def iniciar(self):
+        latido = Latido(self.colaTransformador.connection)
+        thread_latido = threading.Thread(target=latido.start, daemon=True)
+        thread_latido.start()
+        
         self.colaTransformador.start_consuming(self.procesarMensaje)
         self._close_connections()
 

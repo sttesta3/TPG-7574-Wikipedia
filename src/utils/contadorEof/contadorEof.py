@@ -45,3 +45,26 @@ class contadorEof():
         self.finalizados.add(clienteId)
         self.procesados.pop(clienteId, None)
         self.eofs.pop(clienteId, None)
+
+
+    def state(self) -> list:
+        return [self.esperados, self.procesados, self.eofs, self.finalizados]
+
+
+    def load_state(self, state: list):
+        if len(state) == 4:
+            self.esperados = state[0]
+            self.procesados = {
+                uuid.UUID(cliente): set(secuencias)
+                for cliente, secuencias in state[1].items()
+            }
+
+            self.eofs = {
+                uuid.UUID(cliente): set(origenes)
+                for cliente, origenes in state[2].items()
+            }
+
+            self.finalizados = {
+                uuid.UUID(cliente)
+                for cliente in state[3]
+            }

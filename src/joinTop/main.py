@@ -1,11 +1,14 @@
 import os
-import sys
-import logging
+import uuid
 import signal
+import logging
 import traceback
-from middleware import MessageMiddlewareQueue
+import threading
+from latido import Latido
+from wal import Wal, LineaLog
 from contadorEof import contadorEof
-from protocolo.mensajesSistema import recvMensajeSistema, FinMensajeSistema, PalabrasLoteMensajeSistema, Respuesta4MensajeSistema, ETAPA_JOIN, origenGateway
+from middleware import MessageMiddlewareQueue
+from protocolo.mensajesSistema import recvMensajeSistema, FinMensajeSistema, PalabrasLoteMensajeSistema, Respuesta4MensajeSistema, ETAPA_JOIN, origenGateway, ClienteMuertoMensajeSistema
 
 
 MOMHOST = os.environ["MOMHOST"]
@@ -22,6 +25,7 @@ class JoinTop:
 
         self.clientes = {}
         self.contador = contadorEof(TOTALTOPPARCIAL)
+        self.wal = Wal()
 
 
     def _procesarData(self, mensajes: PalabrasLoteMensajeSistema) -> None:
@@ -45,20 +49,31 @@ class JoinTop:
             self.colaRespuestas.send(Respuesta4MensajeSistema(mensaje.clienteId, self._top20(palabras), idRespuesta).aBytes())
             self.colaRespuestas.send(FinMensajeSistema(mensaje.clienteId, origen=origenGateway(ETAPA_JOIN, int(ID))).aBytes())
             self.contador.finalizar(mensaje.clienteId)
+            #self.wal.borrarLog(mensaje.clienteId)
+            #del self.clientes[mensaje.clienteId]
+
 
 
     def procesarMensaje(self, bytes, ack, nack):
         try:
             mensaje = recvMensajeSistema(bytes)
+            self.wal.guardarMensaje(bytes)
+
             if isinstance(mensaje, FinMensajeSistema):
                 self._procesarEOF(mensaje)
             elif self.contador.yaFinalizado(mensaje.clienteId):
                 logging.info(f"Descarto parcial de {mensaje.clienteId}: cliente ya finalizado")
             elif self.contador.yaProcesado(mensaje.clienteId, mensaje.secuencia):
                 logging.info(f"Descarto parcial {mensaje.secuencia} de {mensaje.clienteId}: duplicado")
+            elif isinstance(mensaje, ClienteMuertoMensajeSistema):
+                #del self.clientes[mensaje.clientId]
+                pass
             else:
                 self._procesarData(mensaje)
                 self.contador.procesado(mensaje.clienteId, mensaje.secuencia)
+
+            if self.wal.tiempoDeCheckpoint():
+                self.wal.guardarEstado(self.clientes, self.contador.state())
             ack()
         except Exception as e:
             logging.info(e)
@@ -66,7 +81,33 @@ class JoinTop:
             nack()
 
 
+    def _recuperarse(self):
+        try:
+            self.clientes, contador = self.wal.recuperarEstado()
+            self.contador.load_state(contador)
+
+            for logBytes in self.wal.recuperarMensajes():
+                log = recvMensajeSistema(logBytes)
+
+                if isinstance(log, FinMensajeSistema):
+                    self._procesarEOF(log) # TODO: Esta bien (en los demas nodos se llama a _finalizarCliente) ? 
+                elif self.contador.yaFinalizado(log.clienteId) or self.contador.yaProcesado(log.clienteId, log.secuencia):
+                    logging.debug(f"Descarto lote {log.secuencia} de {log.clienteId}")
+                else:
+                    self.contador.procesado(log.clienteId, log.secuencia)
+                    self._procesarData(log)
+        except Exception as e:
+            print(f"{e}")
+            print(traceback.format_exc())
+
+
     def iniciar(self):
+        latido = Latido(self.colaTopGlobal.connection)
+        thread_latido = threading.Thread(target=latido.start, daemon=True)
+        thread_latido.start()
+
+        self._recuperarse()
+
         self.colaTopGlobal.start_consuming(self.procesarMensaje)
         self._close_connections()
 

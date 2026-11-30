@@ -173,10 +173,10 @@ class AgregadorTop:
 
     def _close_connections(self):
         self.colaTopParcial.close()
+        self.colaRespuestas.close()
         for cola in self.colaTopGlobal:
             cola.close()
 
-        self.colaRespuestas.close()
 
 
 def main() -> int:

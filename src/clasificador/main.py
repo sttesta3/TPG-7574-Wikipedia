@@ -1,13 +1,14 @@
 import os
-import logging
 import signal
+import logging
 import threading
+import traceback
 from wal import Wal
 from latido import Latido
 from contadorEof import contadorEof
 from middleware import MessageMiddlewareQueue
-from protocolo.mensajesCliente import LENGUAJEINGLES, LENGUAJEFRANCES
-from protocolo.mensajesSistema import recvMensajeSistema, FinMensajeSistema,ClienteMuertoMensajeSistema, LoteDataMensajeSistema, ImgMensajeSistema, ImgLoteMensajeSistema, Respuesta1MensajeSistema, TransformadorMensajeSistema, TransformadorLoteMensajeSistema, ETAPA_CLASIFICADOR, origenGateway
+from protocolo.mensajesCliente import LENGUAJEINGLES
+from protocolo.mensajesSistema import recvMensajeSistema, FinMensajeSistema, ClienteMuertoMensajeSistema, LoteDataMensajeSistema, ImgMensajeSistema, ImgLoteMensajeSistema, Respuesta1MensajeSistema, TransformadorMensajeSistema, TransformadorLoteMensajeSistema, ETAPA_CLASIFICADOR, origenGateway
 
 
 MOMHOST = os.environ["MOMHOST"]
@@ -17,19 +18,18 @@ COLAIMGDESCARGA = os.environ["COLAIMGDESCARGA"]
 COLATRANSFORMADOR = os.environ["COLATRANSFORMADOR"]
 TOTALTRANSFORMADORES = int(os.environ["TOTALTRANSFORMADORES"])
 TOTALIMGDESCARGADORES = int(os.environ["TOTALIMGDESCARGADORES"])
+
 ID = int(os.environ["ID"])
 
 class Clasificador:
     def __init__(self):
-        self.colaDatos = MessageMiddlewareQueue(MOMHOST, COLADATOS + "_" + str(ID))
         self.colaRespuestas = MessageMiddlewareQueue(MOMHOST, COLARESPUESTAS)
+        self.colaDatos = MessageMiddlewareQueue(MOMHOST, COLADATOS + "_" + str(ID))
         self.colaImgDescarga = [MessageMiddlewareQueue(MOMHOST, COLAIMGDESCARGA + "_" + str(i)) for i in range(TOTALIMGDESCARGADORES)]
         self.colaTransformador = [MessageMiddlewareQueue(MOMHOST, COLATRANSFORMADOR + "_" + str(i)) for i in range(TOTALTRANSFORMADORES)]
 
-        # El unico nodo anterior es el gateway
-        self.contador = contadorEof(1)
-
         self.wal = Wal()
+        self.contador = contadorEof(1) # El unico nodo anterior es el gateway
 
 
     def _procesarData(self, loteMensaje: LoteDataMensajeSistema) -> None:
@@ -54,7 +54,7 @@ class Clasificador:
         clienteId = fin.clienteId
         self.colaRespuestas.send(FinMensajeSistema(clienteId, origen=origenGateway(ETAPA_CLASIFICADOR, ID)).aBytes())
 
-        logging.info(f"Mando EOF de {clienteId} con total {fin.totalMsg}")
+        logging.debug(f"Mando EOF de {clienteId} con total {fin.totalMsg}")
         for cola in self.colaImgDescarga + self.colaTransformador:
             cola.send(FinMensajeSistema(clienteId, fin.totalMsg, ID).aBytes())
         self.contador.finalizar(clienteId)
@@ -68,6 +68,9 @@ class Clasificador:
             if isinstance(mensaje, FinMensajeSistema):
                 if self.contador.eofRecibido(mensaje.clienteId, mensaje.origen):
                     self._finalizarCliente(mensaje)
+            if isinstance(mensaje, ClienteMuertoMensajeSistema):
+                for cola in self.colaImgDescarga + self.colaTransformador:
+                    cola.send(bytes)
             elif self.contador.yaFinalizado(mensaje.clienteId) or self.contador.yaProcesado(mensaje.clienteId, mensaje.secuencia):
                 logging.info(f"Descarto lote {mensaje.secuencia} de {mensaje.clienteId}")
             else:
@@ -79,7 +82,8 @@ class Clasificador:
             ack()
 
         except Exception as e:
-            logging.info(e)
+            logging.error(e)
+            logging.error(traceback.format_exc())
             nack()
 
 
@@ -113,6 +117,7 @@ class Clasificador:
 
         self.colaDatos.start_consuming(self.procesarMensaje)
         self._close_connections()
+        thread_latido.join()
 
 
     def manejarSigterm(self) -> None:

@@ -2,9 +2,9 @@ import os
 import signal
 import asyncio
 import logging
+import traceback
 import threading
 import subprocess
-import traceback
 from raft import Raft
 from timer import Timer
 
@@ -21,16 +21,10 @@ class Maestro:
         self.raft = Raft()
         self.threadControl = None
 
-        self.nodos = {}
+        self.nodos: dict[str, Timer] = {}
 
-
-    def iniciar(self):
-        self.raft.iniciarRaft(self.iniciarControl)
-
-
-    def iniciarControl(self):
-        self.threadControl = threading.Thread(target=lambda: asyncio.run(self.controlar()), daemon=True)
-        self.threadControl.start()
+        self.loop = None
+        self.detener = asyncio.Event()
 
 
     async def reiniciarServicio(self, servicio):
@@ -42,7 +36,7 @@ class Maestro:
                 reader, writer = await asyncio.open_connection(servicio, MAESTROPORT)
                 conectado = True
             except Exception as e:
-                logging.info(f"no levanta {servicio}")
+                logging.debug(f"Sigue sin levantarse {servicio}")
                 await asyncio.sleep(1)
 
         self.nodos[servicio].setearLargo(lambda: self.pedirLatido(servicio, writer, reader))
@@ -64,8 +58,11 @@ class Maestro:
             self.nodos[servicio].setearCorto(lambda: self.reiniciarServicio(servicio))
             return
 
+
     async def controlar(self):
-        logging.debug("soy lider")
+        logging.debug("Gane como lider")
+        self.loop = asyncio.get_running_loop()
+
         for servicio in SERVICIOS.split(","):
             try:
                 reader, writer = await asyncio.open_connection(servicio, MAESTROPORT)
@@ -75,11 +72,28 @@ class Maestro:
                 logging.debug(e)
                 asyncio.create_task(self.reiniciarServicio(servicio))
         
-        await asyncio.Event().wait()
+        await self.detener.wait()
 
+        tareas = [tarea for tarea in asyncio.all_tasks() if tarea is not asyncio.current_task()]
+
+        for tarea in tareas:
+            tarea.cancel()
+
+        await asyncio.gather(*tareas, return_exceptions=True)
+
+
+    def iniciarControl(self):
+        self.threadControl = threading.Thread(target=lambda: asyncio.run(self.controlar()), daemon=True)
+        self.threadControl.start()
+
+    
+    def iniciar(self):
+        self.raft.iniciarRaft(self.iniciarControl)
+
+    
     def manejarSigterm(self) -> None:
-        # TODO: hay q matar todo lo que queda dando vueltas
-        pass
+        self.loop.call_soon_threadsafe(self.detener.set)
+        self.threadControl.join()
 
 
 def main() -> int:

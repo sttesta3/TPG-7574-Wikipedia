@@ -12,7 +12,7 @@ PATH_EST = "/states/estado"
 PATH_CTD = "/states/contador"
 PATH_EST_TMP = f"{PATH_EST}_TMP"
 PATH_CTD_TMP = f"{PATH_CTD}_TMP"
-MENSAJES_PARA_CHECKPOINT = 2
+MENSAJES_PARA_CHECKPOINT = 10
 
 class Recipient(Enum):
     COLARESPUESTAS = 0

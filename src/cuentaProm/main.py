@@ -4,7 +4,7 @@ import logging
 import threading
 import traceback
 from latido import Latido
-from wal import Wal
+from wal import Wal, MENSAJES_PARA_CHECKPOINT
 from contadorEof import contadorEof
 from middleware import MessageMiddlewareQueue
 from protocolo.mensajesSistema import recvMensajeSistema, FinPromMensajeSistema,ClienteMuertoMensajeSistema, CantidadPalabrasLoteMensajeSistema, Respuesta5MensajeSistema, FinMensajeSistema, ETAPA_CUENTAPROM, origenGateway
@@ -26,13 +26,11 @@ class CuentaProm:
         self.colaCuentaProm = MessageMiddlewareQueue(MOMHOST, COLACUENTAPROM + "_" + ID)
 
         self.contador = contadorEof(TOTALTRANSFORMADORES)
-        # Para cerrar un cliente hacen falta los EOF de todos los transformadores y el promedio
-#        self.eofsCompletos = set()
-#        self.promedios = {}
+
         self.clientes = {}
         self.wal = Wal()
 
-    # TODO: este no tiene nada en memoria. Con esto alcanza (?
+
     def _procesarData(self, mensajes: CantidadPalabrasLoteMensajeSistema) -> None:
         with open(str(mensajes.clienteId), "a", encoding="utf-8") as f:
             for mensaje in mensajes.mensajes:
@@ -50,17 +48,24 @@ class CuentaProm:
         archivo = str(clienteId)
         if os.path.exists(archivo):
             with open(archivo, "r", encoding="utf-8") as f:
+                urls = []
                 data = {}
                 tanda = 0
+                i = 0
                 for linea in f.readlines():
                     url, cantidad = linea.strip().split(";;;;;", 1)
-                    if int(cantidad) > promedio:
+                    if int(cantidad) > promedio and url not in urls:
                         data[url] = int(cantidad)
+
+                        urls[i % (MENSAJES_PARA_CHECKPOINT * LOTE)] = url 
+                        i += 1
+
                         if len(data) == LOTE:
-                            idRespuesta = (ETAPA_CUENTAPROM, int(ID), 0, tanda)
+                            idRespuesta = (ETAPA_CUENTAPROM, int(ID), 0, tanda) # TODO: el identificador de mensaje NO tiene que ser dado aca, debe ser puesto dentro del protocolo.
                             self.colaRespuestas.send(Respuesta5MensajeSistema(clienteId, data, idRespuesta).aBytes())
                             data = {}
                             tanda += 1
+
                 if len(data) > 0:
                     idRespuesta = (ETAPA_CUENTAPROM, int(ID), 0, tanda)
                     self.colaRespuestas.send(Respuesta5MensajeSistema(clienteId, data, idRespuesta).aBytes())
@@ -72,35 +77,35 @@ class CuentaProm:
     def _recuperarse(self):
         try:
             self.clientes, contador = self.wal.recuperarEstadoPromedio()
-#            self.promedio = estado.get("p",{})
-#            self.eofsCompletos = estado.get("eof",set())
             self.contador.load_state(contador)
 
-#            for logBytes in self.wal.recuperarMensajes():
-#                self._procesarMensaje(logBytes)
+            for logBytes in self.wal.recuperarMensajes():
+                self._procesarMensaje(logBytes)
         except Exception as e:
             print(f"{e}")
             print(traceback.format_exc())
+
 
     def _agregarEof(self, clienteId):
         estado_cliente = self.clientes.get(clienteId, [0,False])
         estado_cliente[POS_EOF] = True
         self.clientes[clienteId] = estado_cliente
 
+
     def _agregarPromedio(self, clienteId, promedio): 
         estado_cliente = self.clientes.get(clienteId, [0,False])
         estado_cliente[POS_PROMEDIO] = promedio
         self.clientes[clienteId] = estado_cliente
 
+
     def _aFinalizadoElCliente(self, clienteId):
         estado_cliente = self.clientes.get(clienteId, [0,False])
         return estado_cliente[POS_PROMEDIO] > 0 and estado_cliente[POS_EOF]
 
+
     def _procesarMensaje(self, bytes):
         mensaje = recvMensajeSistema(bytes)
-#        if not isinstance(mensaje, FinMensajeSistema) and not isinstance(mensaje, FinPromMensajeSistema):
-#            logging.info(f"Cliente {mensaje.clienteId} mensaje {mensaje.secuencia} 1er palabra {mensaje.mensajes[0].url}")
- 
+
         if self.contador.yaFinalizado(mensaje.clienteId):
             logging.info(f"Descarto mensaje de {mensaje.clienteId}: cliente ya finalizado")
         elif isinstance(mensaje, FinPromMensajeSistema):
@@ -117,6 +122,7 @@ class CuentaProm:
         else:
             self._procesarData(mensaje)
             self.contador.procesado(mensaje.clienteId, mensaje.secuencia) 
+
 
     def procesarMensaje(self, bytes, ack, nack):
         try:

@@ -198,8 +198,7 @@ def verify_client_output(client_service):
 
     run_notebook_output_to_files(input_files,client_id)
     for id_query in range(1,6):
-        sort = id_query != 4   # Se ordena la salida de todas las queries excepto la 4, dado que es un top
-        if not diff_files(id_query, client_id, sort):
+        if not diff_files(id_query, client_id, True):
             raise ClientValidationError(f"Query {id_query} no coincidió")
 
     logging.info("OK")

@@ -59,8 +59,8 @@ class Maestro:
             self.nodos[servicio].setearLargo(lambda: self.pedirLatido(servicio, writer, reader))
 
         except Exception as e:
-            print(e)
-            logging.info(traceback.format_exc())
+            logging.debug(e)
+            logging.debug(traceback.format_exc())
             self.nodos[servicio].setearCorto(lambda: self.reiniciarServicio(servicio))
             return
 

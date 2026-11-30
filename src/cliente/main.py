@@ -1,23 +1,25 @@
 import os
 import sys
-import logging
+import time
 import socket
 import signal
+import logging
 import threading
-import time
 import pyarrow.parquet as pq
 from protocolo.mensajesCliente import LoteMensaje, FinMensaje
 from protocolo.mensajesGateway import recvMensaje, Respuesta1Mensaje, Respuesta2Mensaje, Respuesta3Mensaje, Respuesta4Mensaje, Respuesta5Mensaje
 
-DATASETPATHEN = os.environ["DATASETPATHEN"]
-DATASETPATHFR = os.environ["DATASETPATHFR"]
-TOTALDATASETSFR = int(os.environ["TOTALDATASETSFR"])
-TOTALDATASETSEN = int(os.environ["TOTALDATASETSEN"])
 GATEWAYHOST = os.environ["GATEWAYHOST"]
 GATEWAYPORT = int(os.environ["GATEWAYPORT"])
-LOTE = int(os.environ["LOTE"])
-ID = os.environ["ID"]
+
+DATASETPATHEN = os.environ["DATASETPATHEN"]
+DATASETPATHFR = os.environ["DATASETPATHFR"]
 DATASETINICIO = int(os.environ["DATASETINICIO"])
+TOTALDATASETSFR = int(os.environ["TOTALDATASETSFR"])
+TOTALDATASETSEN = int(os.environ["TOTALDATASETSEN"])
+
+ID = os.environ["ID"]
+LOTE = int(os.environ["LOTE"])
 
 
 def enviarParquet(socket: socket) -> None:
@@ -47,16 +49,17 @@ def enviarParquet(socket: socket) -> None:
 
                     j += 1
 
-            print(f"vamos por EN {i} - FR {j} en {(time.time() - inicio)/60:.2f}")
+            logging.info(f"vamos por EN {i} - FR {j-1} en {(time.time() - inicio)/60:.2f}")
 
         loteMensaje.send()
         FinMensaje(socket).send()
 
         fin = time.time()
-        print(f"Tiempo de envio de mensajes: {(fin - inicio)/60:.2f} minutos")
+        logging.info(f"Tiempo de envio de mensajes: {(fin - inicio)/60:.2f} minutos")
 
     except Exception as e:
-        print(e)
+        logging.error(e)
+        return
 
 
 def format_comma(url: str) -> str:
@@ -85,15 +88,14 @@ def recibirRespuestas(socket: socket) -> None:
             logging.error(f"Se perdio la conexion con el gateway: {e}")
             return
         
-
         if isinstance(respuesta, FinMensaje):
             eof = True
             for archivo in archivos:
                 archivo.close()
             
-            print(f"fin {time.time()}")
+            logging.info(f"fin {time.time()}")
             fin = time.time()
-            print(f"Tiempo de envio de mensajes: {(fin - inicio)/60:.2f} minutos")
+            logging.info(f"Tiempo de envio de mensajes: {(fin - inicio)/60:.2f} minutos")
         if isinstance(respuesta, Respuesta1Mensaje):
             archivos[0].write(f"{format_comma(respuesta.url)},{str(respuesta.fecha)}\n")
         if isinstance(respuesta, Respuesta2Mensaje):
@@ -112,16 +114,17 @@ def recibirRespuestas(socket: socket) -> None:
                 archivos[4].write(f"{format_comma(k)},{str(v)}\n")
   
 
-def manejarSigterm(coneccion: socket.socket, ) -> None:
+def manejarSigterm(coneccion: socket.socket, emisor, receptor, ) -> None:
     coneccion.shutdown(socket.SHUT_RDWR)
+    emisor.join()
+    receptor.join()
     sys.exit(0)
 
-# TODO: quedan los hilos huerfanos si hay sigterm
+
 def main():
     logging.basicConfig(level=logging.INFO)
     coneccion = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     coneccion.connect((GATEWAYHOST, GATEWAYPORT))
-    signal.signal(signal.SIGTERM, lambda signum, frame: manejarSigterm(coneccion))
 
     logging.info("Iniciando cliente...")
     emisor = threading.Thread(
@@ -138,9 +141,8 @@ def main():
 
     emisor.start()
     receptor.start()
-
-    emisor.join()
-    receptor.join()
+    
+    signal.signal(signal.SIGTERM, lambda signum, frame: manejarSigterm(coneccion, emisor, receptor))
 
 
 if __name__ == "__main__":

@@ -20,7 +20,7 @@ ENDCKPT = b'\x01'
 
 class Wal(ABC):
     def __init__(self) -> None:
-        self.log_f = open(PATH_LOG,"a")
+        self.log_f = open(PATH_LOG,"ab")
         self.mensajes = open(PATH_MSG,"ab")
         self.cuenta_mensajes = 0
 
@@ -70,7 +70,7 @@ class Wal(ABC):
                 if f.read(1) != ENDCKPT:
                     with open(PATH_MSG,"w") as f:
                         f.truncate(0)
-                        
+
             self.log_f.write(ENDCKPT)
         
             

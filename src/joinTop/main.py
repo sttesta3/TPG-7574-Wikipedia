@@ -91,7 +91,7 @@ class JoinTop:
 
     def _recuperarse(self):
         try:
-            self.clientes, contador = self.wal.recuperarEstado()
+            self.clientes, contador = self.wal.recuperarEstadoJoin()
             self.contador.load_state(contador)
 
             for logBytes in self.wal.recuperarMensajes():

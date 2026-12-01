@@ -89,6 +89,13 @@ class Wal(ABC):
             print(non_normalized_state)
             raise e
 
+    def recuperarEstadoJoin(self) -> list[dict, list]:
+        non_normalized_state, contador_state = self.recuperarEstadoPromedio()        
+        state = {
+            uuid.UUID(cliente_id): top for cliente_id, top in non_normalized_state.items() 
+        }
+        return [state, contador_state]
+
     def recuperarEstadoPromedio(self) -> list[dict,list]: 
         try:
             with open(PATH_EST,"r") as f:

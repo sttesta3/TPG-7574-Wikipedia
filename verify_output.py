@@ -17,7 +17,7 @@ class ClientValidationError(Exception):
 
 def await_client_containers(client_services_name):
     result = subprocess.run(
-        ["sudo", "docker", "container", "wait"] + client_services_name, capture_output=True
+        ["docker", "container", "wait"] + client_services_name, capture_output=True
     )
 
     zero_exit_code_count = 0

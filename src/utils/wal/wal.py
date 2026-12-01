@@ -70,6 +70,9 @@ class Wal(ABC):
                 if f.read(1) != ENDCKPT:
                     with open(PATH_MSG,"w") as f:
                         f.truncate(0)
+                        
+            self.log_f.write(ENDCKPT)
+        
             
 
     def _dump_state(self,file: str, content: dict | list) :

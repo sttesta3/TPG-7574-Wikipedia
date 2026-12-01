@@ -15,7 +15,8 @@ PATH_CTD_TMP = f"{PATH_CTD}_TMP"
 MENSAJES_PARA_CHECKPOINT = 10
 
 BEGINCKPT = b'\x00'
-ENDCKPT = b'\x01'
+TMPCKPT = b'\x01'
+ENDCKPT = b'\x02'
 
 
 class Wal(ABC):
@@ -36,6 +37,8 @@ class Wal(ABC):
         self._dump_state(file=PATH_EST_TMP, content=state)
         self._dump_state(file=PATH_CTD_TMP, content=state_contador)
 
+        self.log_f.write(TMPCKPT)
+
         self.estadoTemporalAPermanente()
 
         with open(PATH_MSG,"w") as f:
@@ -47,27 +50,23 @@ class Wal(ABC):
 
 
     def recuCkpt(self):
-        if os.path.exists(PATH_EST_TMP) and os.path.exists(PATH_CTD_TMP):
-            self.estadoTemporalAPermanente()
-            with open(PATH_MSG,"w") as f:
-                f.truncate(0)
+        with open(PATH_LOG, "rb") as f:
+            if os.fstat(f.fileno()).st_size == 0:
+                return
+            
+            f.seek(-1, os.SEEK_END)
+            if f.read(1) == TMPCKPT:
+                if os.path.exists(PATH_EST_TMP) and os.path.exists(PATH_CTD_TMP):
+                    self.estadoTemporalAPermanente()
+                    with open(PATH_MSG,"w") as f:
+                        f.truncate(0)
 
-            self.log_f.write(ENDCKPT)
+                elif os.path.exists(PATH_CTD_TMP) and not os.path.exists(PATH_EST_TMP):
+                    os.replace(PATH_CTD_TMP,PATH_CTD)
+                    with open(PATH_MSG,"w") as f:
+                        f.truncate(0)
 
-        elif os.path.exists(PATH_CTD_TMP) and not os.path.exists(PATH_EST_TMP):
-            os.replace(PATH_CTD_TMP,PATH_CTD)
-            with open(PATH_MSG,"w") as f:
-                f.truncate(0)
-
-            self.log_f.write(ENDCKPT)
-
-        else:
-            with open(PATH_LOG, "rb") as f:
-                if os.fstat(f.fileno()).st_size == 0:
-                    return
-                
-                f.seek(-1, os.SEEK_END)
-                if f.read(1) != ENDCKPT:
+                else:
                     with open(PATH_MSG,"w") as f:
                         f.truncate(0)
 

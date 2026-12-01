@@ -28,7 +28,7 @@ class Maestro:
 
 
     async def reiniciarServicio(self, servicio):
-        logging.info(f"reinicio {servicio}")
+        logging.debug(f"reinicio {servicio}")
         subprocess.run(["docker", "restart", servicio], check=True)
         conectado = False
         while not conectado:
@@ -82,7 +82,12 @@ class Maestro:
         await asyncio.gather(*tareas, return_exceptions=True)
 
 
-    def iniciarControl(self):
+    def iniciarControl(self, exLiderId: int):
+
+        if exLiderId is not None:
+            logging.debug("reinicio lider")
+            subprocess.run(["docker", "restart", "maestro_"+str(exLiderId)], check=True)
+
         self.threadControl = threading.Thread(target=lambda: asyncio.run(self.controlar()), daemon=True)
         self.threadControl.start()
 
@@ -92,8 +97,10 @@ class Maestro:
 
     
     def manejarSigterm(self) -> None:
-        self.loop.call_soon_threadsafe(self.detener.set)
-        self.threadControl.join()
+        if self.loop is not None:
+            self.loop.call_soon_threadsafe(self.detener.set)
+        if self.threadControl is not None:
+            self.threadControl.join()
 
 
 def main() -> int:

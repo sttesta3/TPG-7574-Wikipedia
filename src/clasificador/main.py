@@ -76,7 +76,7 @@ class Clasificador:
         elif isinstance(mensaje, ClienteMuertoMensajeSistema):
             self._abortarCliente(mensaje.clienteId, bytes)
         elif self.contador.yaProcesado(mensaje.clienteId, mensaje.secuencia):
-            logging.info(f"Descarto lote {mensaje.secuencia} de {mensaje.clienteId}: duplicado")
+            logging.debug(f"Descarto lote {mensaje.secuencia} de {mensaje.clienteId}: duplicado")
         else:
             self._procesarData(mensaje)
             self.contador.procesado(mensaje.clienteId, mensaje.secuencia)

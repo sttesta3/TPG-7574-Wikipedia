@@ -69,7 +69,8 @@ class Raft():
                     self.nodos.pop(pos)
                     break
             self.timer.setearCorto(self.latido)
-            self.callback()
+            self.callback(self.liderId)
+            self.liderId = None
         else:
             self.timer.setearLargo(self.iniciarVotacion)
             logging.debug(f"Soy {self.id} y perdi en termino {self.term} con {self.votos} votos")
@@ -120,16 +121,12 @@ class Raft():
         elif isinstance(mensaje, LatidoMensaje):
             logging.debug(f"Recibo latido de {self.liderId} ")
             self.timer.setearLargo(self.iniciarVotacion)
-            # TODO: procesar mensaje
         elif isinstance(mensaje, LiderMensaje):
             self.nuevoLider(mensaje)
         elif isinstance(mensaje, VotoMensaje):
             if mensaje.term == self.term and self.estado == CANDIDATO:
                 self.votos += mensaje.voto
         elif isinstance(mensaje, RespuestaLatidoMensaje):
-                
-                # TODO: procesar mensaje
-
                 pass
 
     

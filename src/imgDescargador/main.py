@@ -120,7 +120,7 @@ class ImgDescargador:
         # Las descargas son asincronas: el EOF puede llegar con lotes todavia descargandose
         await asyncio.gather(*[asyncio.wrap_future(lote) for lote in lotesEnCurso], return_exceptions=True)
         self.colaRespuestas.send(FinMensajeSistema(clienteId, origen=origenGateway(ETAPA_IMG, ID)).aBytes())
-        logging.info(f"Mando EOF de {clienteId}")
+        logging.debug(f"Mando EOF de {clienteId}")
 
 
     def _finalizarCliente(self, clienteId) -> None:
@@ -154,15 +154,15 @@ class ImgDescargador:
             elif isinstance(mensaje, ClienteMuertoMensajeSistema):
                 self._abortarCliente(mensaje.clienteId)
             elif self.contador.yaProcesado(mensaje.clienteId, mensaje.secuencia):
-                logging.info(f"Descarto lote {mensaje.secuencia} de {mensaje.clienteId}: duplicado")
+                logging.debug(f"Descarto lote {mensaje.secuencia} de {mensaje.clienteId}: duplicado")
             else:
                 lote = asyncio.run_coroutine_threadsafe(self._procesarLote(mensaje), self.eventLoop)
                 self.lotesEnCurso.setdefault(mensaje.clienteId, []).append(lote)
                 self.contador.procesado(mensaje.clienteId, mensaje.secuencia)
             ack()
         except Exception as e:
-            logging.info(e)
-            logging.info(traceback.format_exc())
+            logging.error(e)
+            logging.error(traceback.format_exc())
             nack()
 
 

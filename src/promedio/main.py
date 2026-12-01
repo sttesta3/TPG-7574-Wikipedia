@@ -53,9 +53,9 @@ class Promedio:
         if self.contador.eofRecibido(mensaje.clienteId, mensaje.origen):
             estado = self._estado(clienteId)
             promedio = estado[SUMA] // estado[CUENTA] if estado[CUENTA] > 0 else 0
-            logging.error(f"Total: {estado[SUMA]}")
-            logging.error(f"Cuenta: {estado[CUENTA]}")
-            logging.error(f"Promedio : {promedio}")
+            logging.debug(f"Total: {estado[SUMA]}")
+            logging.debug(f"Cuenta: {estado[CUENTA]}")
+            logging.debug(f"Promedio : {promedio}")
 
             # Todos los cuentaProm necesitan el promedio para filtrar sus articulos
             for cola in self.colaCuentaProm:

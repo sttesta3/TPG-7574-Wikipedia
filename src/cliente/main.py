@@ -58,6 +58,7 @@ def enviarParquet(socket: socket) -> None:
         logging.info(f"Tiempo de envio de mensajes: {(fin - inicio)/60:.2f} minutos")
 
     except Exception as e:
+        print(e)
         logging.error(e)
         return
 
@@ -86,6 +87,7 @@ def recibirRespuestas(socket: socket) -> None:
             respuesta = recvMensaje(socket)
         except OSError as e:
             logging.error(f"Se perdio la conexion con el gateway: {e}")
+            print(e)
             return
         
         if isinstance(respuesta, FinMensaje):
@@ -116,8 +118,6 @@ def recibirRespuestas(socket: socket) -> None:
 
 def manejarSigterm(coneccion: socket.socket, emisor, receptor, ) -> None:
     coneccion.shutdown(socket.SHUT_RDWR)
-    emisor.join()
-    receptor.join()
     sys.exit(0)
 
 
@@ -144,6 +144,8 @@ def main():
     
     signal.signal(signal.SIGTERM, lambda signum, frame: manejarSigterm(coneccion, emisor, receptor))
 
+    emisor.join()
+    receptor.join()
 
 if __name__ == "__main__":
     main()

@@ -55,8 +55,7 @@ def manejarPeticion(clienteId: uuid, clientSocket: socket.socket) -> None:
         for cola in colasDatos:
             cola.send(ClienteMuertoMensajeSistema(clienteId).aBytes())
     except Exception as e:
-        print(e)
-        logging.warning(e)
+        logging.error(e)
     finally:
         for cola in colasDatos:
             cola.close()

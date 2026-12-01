@@ -131,7 +131,7 @@ class AgregadorTop:
         elif isinstance(mensaje, ClienteMuertoMensajeSistema):
             self._abortarCliente(mensaje.clienteId, bytes)
         elif self.contador.yaProcesado(mensaje.clienteId, mensaje.secuencia):
-            logging.info(f"Descarto parcial {mensaje.secuencia} de {mensaje.clienteId}: duplicado")
+            logging.debug(f"Descarto parcial {mensaje.secuencia} de {mensaje.clienteId}: duplicado")
         else:
             self._procesarData(mensaje)
             self.contador.procesado(mensaje.clienteId, mensaje.secuencia)

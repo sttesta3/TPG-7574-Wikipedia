@@ -82,7 +82,7 @@ class Transformador:
 
     def _finalizarCliente(self, fin: FinMensajeSistema) -> None:
         clienteId = fin.clienteId
-        logging.info(f"Mando EOF de {clienteId} con total {fin.totalMsg}")
+        logging.debug(f"Mando EOF de {clienteId} con total {fin.totalMsg}")
         eof = FinMensajeSistema(clienteId, fin.totalMsg, ID).aBytes()
 
         # Cada nodo de la etapa siguiente espera el EOF de todos los transformadores
@@ -108,7 +108,7 @@ class Transformador:
         elif isinstance(mensaje, ClienteMuertoMensajeSistema):
             self._abortarCliente(mensaje.clienteId, bytes)
         elif self.contador.yaProcesado(mensaje.clienteId, mensaje.secuencia):
-            logging.info(f"Descarto lote {mensaje.secuencia} de {mensaje.clienteId}: duplicado")
+            logging.debug(f"Descarto lote {mensaje.secuencia} de {mensaje.clienteId}: duplicado")
         else:
             self._procesarData(mensaje)
             self.contador.procesado(mensaje.clienteId, mensaje.secuencia)

@@ -27,8 +27,8 @@ class Wal(ABC):
 
 
     def estadoTemporalAPermanente(self):
-        os.replace(PATH_EST_TMP,PATH_EST)
-        os.replace(PATH_CTD_TMP,PATH_CTD)
+        os.replace(PATH_EST_TMP, PATH_EST)
+        os.replace(PATH_CTD_TMP, PATH_CTD)
 
 
     def guardarEstado(self, state: dict, state_contador: list):
@@ -58,21 +58,15 @@ class Wal(ABC):
             if f.read(1) == TMPCKPT:
                 if os.path.exists(PATH_EST_TMP) and os.path.exists(PATH_CTD_TMP):
                     self.estadoTemporalAPermanente()
-                    with open(PATH_MSG,"w") as f:
-                        f.truncate(0)
 
                 elif os.path.exists(PATH_CTD_TMP) and not os.path.exists(PATH_EST_TMP):
                     os.replace(PATH_CTD_TMP,PATH_CTD)
-                    with open(PATH_MSG,"w") as f:
-                        f.truncate(0)
-
-                else:
-                    with open(PATH_MSG,"w") as f:
-                        f.truncate(0)
-
-            self.log_f.write(ENDCKPT)
+                
+                with open(PATH_MSG,"w") as f:
+                    f.truncate(0)
+                    
+                self.log_f.write(ENDCKPT)
         
-            
 
     def _dump_state(self,file: str, content: dict | list) :
         with open(file,"w") as f:

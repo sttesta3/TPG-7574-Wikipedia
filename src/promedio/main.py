@@ -65,16 +65,23 @@ class Promedio:
             del self.clientes[clienteId]
         
 
+    def _abortarCliente(self, clienteId, bytes: bytes) -> None:
+        self.clientes.pop(str(clienteId), None)
+        for cola in self.colaCuentaProm:
+            cola.send(bytes)
+        self.contador.finalizar(clienteId)
+
+
     def _procesarMensaje(self, bytes):
         mensaje = recvMensajeSistema(bytes)
-    
-        if isinstance(mensaje, FinMensajeSistema):
+        if self.contador.yaFinalizado(mensaje.clienteId):
+            logging.debug(f"Descarto mensaje de {mensaje.clienteId}: cliente ya finalizado")
+        elif isinstance(mensaje, FinMensajeSistema):
             self._procesarEOF(mensaje)
-        elif self.contador.yaFinalizado(mensaje.clienteId) or self.contador.yaProcesado(mensaje.clienteId, mensaje.secuencia):
-            logging.debug(f"Descarto lote {mensaje.secuencia} de {mensaje.clienteId}")    
         elif isinstance(mensaje, ClienteMuertoMensajeSistema):
-            del self.clientes[mensaje.clienteId]
-            self.colaCuentaProm.send(bytes)
+            self._abortarCliente(mensaje.clienteId, bytes)
+        elif self.contador.yaProcesado(mensaje.clienteId, mensaje.secuencia):
+            logging.debug(f"Descarto lote {mensaje.secuencia} de {mensaje.clienteId}: duplicado")
         else:
             self._procesarData(mensaje)
             self.contador.procesado(mensaje.clienteId, mensaje.secuencia)

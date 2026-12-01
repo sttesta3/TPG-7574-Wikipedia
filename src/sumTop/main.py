@@ -66,18 +66,25 @@ class SumTop:
         logging.debug(f"Mando parciales y EOF de {clienteId}")
 
 
+    def _abortarCliente(self, clienteId, bytes: bytes) -> None:
+        self.clientes.pop(clienteId, None)
+        for cola in self.colaTopParcial:
+            cola.send(bytes)
+        self.contador.finalizar(clienteId)
+
+
     def _procesarMensaje(self, bytes: bytes):
         mensaje = recvMensajeSistema(bytes)
-        if isinstance(mensaje, FinMensajeSistema):
+        if self.contador.yaFinalizado(mensaje.clienteId):
+            logging.debug(f"Descarto mensaje de {mensaje.clienteId}: cliente ya finalizado")
+        elif isinstance(mensaje, FinMensajeSistema):
             if self.contador.eofRecibido(mensaje.clienteId, mensaje.origen):
                 self._finalizarCliente(mensaje.clienteId)
                 self.contador.finalizar(mensaje.clienteId)
         elif isinstance(mensaje, ClienteMuertoMensajeSistema):
-            for i in range(TOTALTOPPARCIAL):
-                self.excahangeTopParciales[i].send(bytes)
-            del self.clientes[mensaje.clienteId]
-        elif self.contador.yaFinalizado(mensaje.clienteId) or self.contador.yaProcesado(mensaje.clienteId, mensaje.secuencia):
-            logging.debug(f"Descarto lote {mensaje.secuencia} de {mensaje.clienteId}: cliente ya finalizado")
+            self._abortarCliente(mensaje.clienteId, bytes)
+        elif self.contador.yaProcesado(mensaje.clienteId, mensaje.secuencia):
+            logging.debug(f"Descarto lote {mensaje.secuencia} de {mensaje.clienteId}: duplicado")
         else:
             self.contador.procesado(mensaje.clienteId, mensaje.secuencia)
             self._procesarData(mensaje)

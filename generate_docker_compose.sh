@@ -119,6 +119,8 @@ echo "services:
       - TOTALTOPEOF=1
       - TOTALCUENTAPROMEOF=$cant_cuenta_promedio
       - LATIDOPORT=$LATIDOPORT
+    volumes:
+      - state-gateway:/states
     healthcheck:
       test: ['CMD', 'python3', '-c', \"import socket; s=socket.create_connection(('127.0.0.1', 8000), timeout=2); s.close()\"]
       interval: 2s
@@ -300,7 +302,8 @@ for ((i=0; i<$cant_join_top; i++)); do
 done
 
 echo "
-volumes:" >> $archivo_salida
+volumes:
+  state-gateway:" >> $archivo_salida
 for ((i=0; i <$cant_clasif; i++)); do echo "  state-$(camel_to_snake $CLASIFICADOR)_$i:" >> $archivo_salida; done
 for ((i=0; i <$cant_descarg; i++)); do echo "  state-$(camel_to_snake $IMGDESCARGADOR)_$i:" >> $archivo_salida; done
 for ((i=0; i <$cant_transf; i++)); do echo "  state-$(camel_to_snake $TRANSFORMADOR)_$i:" >> $archivo_salida; done

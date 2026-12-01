@@ -92,17 +92,23 @@ class Transformador:
         self.contador.finalizar(clienteId)
 
 
+    def _abortarCliente(self, clienteId, bytes: bytes) -> None:
+        for cola in self.colaSumTop + self.colaCuentaProm + self.colaPromedio:
+            cola.send(bytes)
+        self.contador.finalizar(clienteId)
+
+
     def _procesarMensaje(self, bytes):
         mensaje = recvMensajeSistema(bytes)
-
-        if isinstance(mensaje, FinMensajeSistema):
+        if self.contador.yaFinalizado(mensaje.clienteId):
+            logging.debug(f"Descarto mensaje de {mensaje.clienteId}: cliente ya finalizado")
+        elif isinstance(mensaje, FinMensajeSistema):
             if self.contador.eofRecibido(mensaje.clienteId, mensaje.origen):
                 self._finalizarCliente(mensaje)
-        elif self.contador.yaFinalizado(mensaje.clienteId) or self.contador.yaProcesado(mensaje.clienteId, mensaje.secuencia):
-            logging.info(f"Descarto lote {mensaje.secuencia} de {mensaje.clienteId}")
         elif isinstance(mensaje, ClienteMuertoMensajeSistema):
-            for cola in self.colaSumTop + self.colaCuentaProm + self.colaPromedio:
-                cola.send(bytes)
+            self._abortarCliente(mensaje.clienteId, bytes)
+        elif self.contador.yaProcesado(mensaje.clienteId, mensaje.secuencia):
+            logging.info(f"Descarto lote {mensaje.secuencia} de {mensaje.clienteId}: duplicado")
         else:
             self._procesarData(mensaje)
             self.contador.procesado(mensaje.clienteId, mensaje.secuencia)

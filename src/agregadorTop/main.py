@@ -51,6 +51,10 @@ class PalabrasPorIdioma:
         return result
 
 
+    def serialize(self) -> dict[str, list]:
+        return self.palabras
+
+
 class AgregadorTop:
     def __init__(self):
         self.colaRespuestas = MessageMiddlewareQueue(MOMHOST, COLARESPUESTAS)
@@ -111,17 +115,23 @@ class AgregadorTop:
             self.contador.finalizar(mensaje.clienteId)
 
 
+    def _abortarCliente(self, clienteId, bytes: bytes) -> None:
+        self.clientes.pop(clienteId, None)
+        for cola in self.colaTopGlobal:
+            cola.send(bytes)
+        self.contador.finalizar(clienteId)
+
+
     def _procesarMensaje(self, bytes: bytes):
         mensaje = recvMensajeSistema(bytes)
-
-        if isinstance(mensaje, FinMensajeSistema):
+        if self.contador.yaFinalizado(mensaje.clienteId):
+            logging.debug(f"Descarto mensaje de {mensaje.clienteId}: cliente ya finalizado")
+        elif isinstance(mensaje, FinMensajeSistema):
             self._procesarEOF(mensaje)
-        elif self.contador.yaFinalizado(mensaje.clienteId) or self.contador.yaProcesado(mensaje.clienteId, mensaje.secuencia):
-            logging.info(f"Descarto parcial {mensaje.secuencia} de {mensaje.clienteId}")
         elif isinstance(mensaje, ClienteMuertoMensajeSistema):
-            for i in range(TOTALTOPGLOBAL):
-                self.colaTopGlobal[i].send(bytes)
-                self.colaTopParcial.send(bytes)
+            self._abortarCliente(mensaje.clienteId, bytes)
+        elif self.contador.yaProcesado(mensaje.clienteId, mensaje.secuencia):
+            logging.info(f"Descarto parcial {mensaje.secuencia} de {mensaje.clienteId}: duplicado")
         else:
             self._procesarData(mensaje)
             self.contador.procesado(mensaje.clienteId, mensaje.secuencia)
@@ -144,10 +154,9 @@ class AgregadorTop:
 
     def _recuperarse(self):
         try:
-            estado, contador = self.wal.recuperarEstadoPromedio()
-            self._loadEstadoRecuperado(estado) 
-            for cliente, palabras in contador.items() : 
-                self.clientes[cliente] = PalabrasPorIdioma(palabras)
+            estado, contador = self.wal.recuperarEstadoPromedio() #se utiliza el de promedio porque lo trae "como esta"
+            self.clientes = {uuid.UUID(clienteId): PalabrasPorIdioma(palabras) for clienteId, palabras in estado.items()}
+            self.contador.load_state(contador)
 
             for logBytes in self.wal.recuperarMensajes():
                 self._procesarMensaje(logBytes)

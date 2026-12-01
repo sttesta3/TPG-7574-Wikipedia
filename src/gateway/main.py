@@ -168,7 +168,7 @@ def manejarSigterm(clientes: dict, serverSocket: socket.socket, sigtermRecivida)
 
 
 def main() -> None:
-    logging.basicConfig(level=logging.debug)
+    logging.basicConfig(level=logging.DEBUG)
 
     latido = Latido()
     thread_latido = threading.Thread(target=latido.start, daemon=True)

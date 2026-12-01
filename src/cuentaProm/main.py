@@ -94,9 +94,17 @@ class CuentaProm:
         self.clientes[clienteId] = estado_cliente
 
 
+    def _abortarCliente(self, clienteId) -> None:
+        self.clientes.pop(clienteId, None)
+        archivo = str(clienteId)
+        if os.path.exists(archivo):
+            os.remove(archivo)
+        self.contador.finalizar(clienteId)
+
+
     def _procesarMensaje(self, bytes: bytes):
         mensaje = recvMensajeSistema(bytes)
-        if self.contador.yaFinalizado(mensaje.clienteId) or self.contador.yaProcesado(mensaje.clienteId, mensaje.secuencia):
+        if self.contador.yaFinalizado(mensaje.clienteId):
             logging.debug(f"Descarto mensaje de {mensaje.clienteId}: cliente ya finalizado")
         elif isinstance(mensaje, FinPromMensajeSistema):
             self._agregarPromedio(mensaje.clienteId, mensaje.promedio)
@@ -106,7 +114,9 @@ class CuentaProm:
                 self._agregarEof(mensaje.clienteId)
                 self._intentarFinalizar(mensaje.clienteId)
         elif isinstance(mensaje, ClienteMuertoMensajeSistema):
-            os.remove(str(mensaje.clienteId))
+            self._abortarCliente(mensaje.clienteId)
+        elif self.contador.yaProcesado(mensaje.clienteId, mensaje.secuencia):
+            logging.debug(f"Descarto lote {mensaje.secuencia} de {mensaje.clienteId}: duplicado")
         else:
             self._procesarData(mensaje)
             self.contador.procesado(mensaje.clienteId, mensaje.secuencia) 

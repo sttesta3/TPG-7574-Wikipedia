@@ -10,7 +10,7 @@ import email.utils
 from latido import Latido
 from datetime import datetime, timezone
 from contadorEof import contadorEof
-from protocolo.mensajesSistema import recvMensajeSistema, FinMensajeSistema, ImgMensajeSistema, ImgLoteMensajeSistema, Respuesta2MensajeSistema, ETAPA_IMG, origenGateway
+from protocolo.mensajesSistema import recvMensajeSistema, FinMensajeSistema, ClienteMuertoMensajeSistema, ImgMensajeSistema, ImgLoteMensajeSistema, Respuesta2MensajeSistema, ETAPA_IMG, origenGateway
 from middleware import MessageMiddlewareQueue
 
 MOMHOST = os.environ["MOMHOST"]
@@ -137,15 +137,22 @@ class ImgDescargador:
         await asyncio.gather(*pendientes, return_exceptions=True)
 
 
+    def _abortarCliente(self, clienteId) -> None:
+        for lote in self.lotesEnCurso.pop(clienteId, []):
+            lote.cancel()
+        self.contador.finalizar(clienteId)
+
+
     def procesarMensaje(self, bytes, ack, nack):
         try:
-            # TODO: agregar el ClienteMuertoMensajeSistema
             mensaje = recvMensajeSistema(bytes)
-            if isinstance(mensaje, FinMensajeSistema):
+            if self.contador.yaFinalizado(mensaje.clienteId):
+                logging.debug(f"Descarto mensaje de {mensaje.clienteId}: cliente ya finalizado")
+            elif isinstance(mensaje, FinMensajeSistema):
                 if self.contador.eofRecibido(mensaje.clienteId, mensaje.origen):
                     self._finalizarCliente(mensaje.clienteId)
-            elif self.contador.yaFinalizado(mensaje.clienteId):
-                logging.info(f"Descarto lote {mensaje.secuencia} de {mensaje.clienteId}: cliente ya finalizado")
+            elif isinstance(mensaje, ClienteMuertoMensajeSistema):
+                self._abortarCliente(mensaje.clienteId)
             elif self.contador.yaProcesado(mensaje.clienteId, mensaje.secuencia):
                 logging.info(f"Descarto lote {mensaje.secuencia} de {mensaje.clienteId}: duplicado")
             else:

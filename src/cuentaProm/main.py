@@ -71,8 +71,8 @@ class CuentaProm:
 
 
     def _aFinalizadoElCliente(self, clienteId):
-        estado_cliente = self.clientes.get(clienteId, [0,False])
-        return estado_cliente[POS_PROMEDIO] > 0 and estado_cliente[POS_EOF]
+        estado_cliente = self.clientes.get(clienteId, [None, False])
+        return estado_cliente[POS_PROMEDIO] is not None and estado_cliente[POS_EOF]
 
 
     def _intentarFinalizar(self, clienteId) -> None:
@@ -83,13 +83,13 @@ class CuentaProm:
 
 
     def _agregarEof(self, clienteId):
-        estado_cliente = self.clientes.get(clienteId, [0,False])
+        estado_cliente = self.clientes.get(clienteId, [None, False])
         estado_cliente[POS_EOF] = True
         self.clientes[clienteId] = estado_cliente
 
 
     def _agregarPromedio(self, clienteId, promedio): 
-        estado_cliente = self.clientes.get(clienteId, [0,False])
+        estado_cliente = self.clientes.get(clienteId, [None, False])
         estado_cliente[POS_PROMEDIO] = promedio
         self.clientes[clienteId] = estado_cliente
 
@@ -138,7 +138,8 @@ class CuentaProm:
 
     def _recuperarse(self):
         try:
-            self.clientes, contador = self.wal.recuperarEstadoPromedio()
+            estado, contador = self.wal.recuperarEstadoPromedio()
+            self.clientes = {uuid.UUID(clienteId): estadoCliente for clienteId, estadoCliente in estado.items()}
             self.contador.load_state(contador)
 
             for logBytes in self.wal.recuperarMensajes():

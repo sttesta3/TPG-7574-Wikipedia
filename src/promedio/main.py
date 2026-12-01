@@ -52,7 +52,7 @@ class Promedio:
         clienteId = str(mensaje.clienteId)
         if self.contador.eofRecibido(mensaje.clienteId, mensaje.origen):
             estado = self._estado(clienteId)
-            promedio = estado[SUMA] // estado[CUENTA]
+            promedio = estado[SUMA] // estado[CUENTA] if estado[CUENTA] > 0 else 0
             logging.error(f"Total: {estado[SUMA]}")
             logging.error(f"Cuenta: {estado[CUENTA]}")
             logging.error(f"Promedio : {promedio}")

@@ -98,17 +98,17 @@ class AgregadorTop:
 
 
     def _procesarEOF(self, mensaje: FinMensajeSistema) -> None:
-        if self.contador.eofRecibido(mensaje.clienteId, mensaje.origen) and mensaje.clienteId in self.clientes:
-            palabras = self.clientes.pop(mensaje.clienteId)
-           
+        if self.contador.eofRecibido(mensaje.clienteId, mensaje.origen):
+            palabras = self.clientes.pop(mensaje.clienteId, None)
+
             mensaje_eof = FinMensajeSistema(mensaje.clienteId, origen=origenGateway(ETAPA_AGREGADOR, int(ID))).aBytes()
             self.colaRespuestas.send(mensaje_eof)
 
             nodo = mensaje.clienteId.int % TOTALTOPGLOBAL
-            mensaje_top_global = PalabrasLoteMensajeSistema(mensaje.clienteId, [PalabrasMensajeSistema( palabras=self._top20(palabras.mergeTop()), url="", lenguaje=0)], int(ID)).aBytes()
+            if palabras is not None:
+                mensaje_top_global = PalabrasLoteMensajeSistema(mensaje.clienteId, [PalabrasMensajeSistema( palabras=self._top20(palabras.mergeTop()), url="", lenguaje=0)], int(ID)).aBytes()
+                self.colaTopGlobal[nodo].send(mensaje_top_global)
 
-            self.colaTopGlobal[nodo].send(mensaje_top_global)
-            
             mensaje_eof = FinMensajeSistema(mensaje.clienteId, origen=int(ID)).aBytes()
             self.colaTopGlobal[nodo].send(mensaje_eof)
 

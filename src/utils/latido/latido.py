@@ -5,7 +5,7 @@ from safeSocket import safeSend, safeRecv
 LATIDOPORT = int(os.environ["LATIDOPORT"])
 
 LATIDO_MENSAJE = b'\x01'
-
+import time
 class Latido():
     def __init__(self, pikaConnection = None) -> None:
         self.pikaConnection = pikaConnection
@@ -34,5 +34,3 @@ def latir(maestroSocket: socket.socket):
         safeSend(maestroSocket, LATIDO_MENSAJE)
     except Exception:
         maestroSocket.close()
-
-# TODO: donde sea q esta instanciado hay que corroborar y borrar los recursos al hacer sigtemr

@@ -16,6 +16,9 @@ class Timer():
         self.timer = self.loop.call_later(random.randint(min, max) / 1000,  lambda: asyncio.create_task(fn()))
     
 
+    def setearLatido(self, fn):
+        self._setear(350, 350, fn)
+
     def setearLargo(self, fn):
         self._setear(PISO_MINIMO * 10, PISO_MINIMO * 20, fn)
 

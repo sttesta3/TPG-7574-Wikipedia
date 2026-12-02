@@ -90,7 +90,7 @@ class ImgDescargador:
                 return await self._intentarDescarga(mensaje.imgUrl)
             except (aiohttp.ClientError, asyncio.TimeoutError, DescargaReintentable) as e:
                 if intento == REINTENTOS_DESCARGA:
-                    logging.warning(f"Descarga de {mensaje.imgUrl} fallo {intento + 1} veces, la mando sin imagen: {e!r}")
+                    logging.debug(f"Descarga de {mensaje.imgUrl} fallo {intento + 1} veces, la mando sin imagen: {e!r}")
                     return b''
                 retryAfter = e.retryAfter if isinstance(e, DescargaReintentable) else 0
                 espera = min(max(retryAfter, BACKOFF_BASE * (2 ** intento)) * random.uniform(1, 1.2), ESPERA_MAXIMA)

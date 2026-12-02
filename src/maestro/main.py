@@ -16,6 +16,7 @@ ESCRITURA = 1
 
 LATIDO_MENSAJE = b'\x01'
 
+import time
 class Maestro:
     def __init__(self):
         self.raft = Raft()
@@ -28,7 +29,8 @@ class Maestro:
 
 
     async def reiniciarServicio(self, servicio):
-        logging.debug(f"reinicio {servicio}")
+        print(f"reinicio {servicio}")
+        inicio = time.time()
         subprocess.run(["docker", "restart", servicio], check=True)
         conectado = False
         while not conectado:
@@ -39,6 +41,9 @@ class Maestro:
                 logging.debug(f"Sigue sin levantarse {servicio}")
                 await asyncio.sleep(1)
 
+            fin = time.time()
+            print(f"Tiempo de reinicio: {(fin - inicio)}")
+
         self.nodos[servicio].setearLargo(lambda: self.pedirLatido(servicio, writer, reader))
         
 
@@ -46,10 +51,16 @@ class Maestro:
         try:
             writer.write(LATIDO_MENSAJE)
             await writer.drain() 
+            inicio = time.time()
 
+            print(f"pido latido: {inicio}")
             self.nodos[servicio].setearLargo(lambda: self.reiniciarServicio(servicio))
 
             await reader.readexactly(1)
+            
+            fin = time.time()
+            print(f"Tiempo de latido: {(fin - inicio)}")
+
             self.nodos[servicio].setearLargo(lambda: self.pedirLatido(servicio, writer, reader))
 
         except Exception as e:
@@ -60,7 +71,8 @@ class Maestro:
 
 
     async def controlar(self):
-        logging.debug("Gane como lider")
+        logging.info("AAA")
+        print("Gane como lider")
         self.loop = asyncio.get_running_loop()
 
         for servicio in SERVICIOS.split(","):

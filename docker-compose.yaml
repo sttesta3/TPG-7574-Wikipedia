@@ -26,7 +26,7 @@ services:
       - TOTALIMGEOF=2
       - TOTALAGRTOPEOF=3
       - TOTALTOPEOF=1
-      - TOTALCUENTAPROMEOF=3
+      - TOTALCUENTAPROMEOF=6
       - LATIDOPORT=6060
     volumes:
       - state-gateway:/states
@@ -305,7 +305,7 @@ services:
       - COLAPROMEDIO=ColaPromedio
       - COLACUENTAPROM=ColaCuentaProm
       - TOTALCLASIFICADORES=3
-      - TOTALCUENTAPROM=3
+      - TOTALCUENTAPROM=6
       - TOTALSUMTOP=7
       - TOTALPROMEDIO=3
       - ID=0
@@ -339,7 +339,7 @@ services:
       - COLAPROMEDIO=ColaPromedio
       - COLACUENTAPROM=ColaCuentaProm
       - TOTALCLASIFICADORES=3
-      - TOTALCUENTAPROM=3
+      - TOTALCUENTAPROM=6
       - TOTALSUMTOP=7
       - TOTALPROMEDIO=3
       - ID=1
@@ -373,7 +373,7 @@ services:
       - COLAPROMEDIO=ColaPromedio
       - COLACUENTAPROM=ColaCuentaProm
       - TOTALCLASIFICADORES=3
-      - TOTALCUENTAPROM=3
+      - TOTALCUENTAPROM=6
       - TOTALSUMTOP=7
       - TOTALPROMEDIO=3
       - ID=2
@@ -408,7 +408,7 @@ services:
       - COLAPROMEDIO=ColaPromedio
       - COLACUENTAPROM=ColaCuentaProm
       - TOTALCLASIFICADORES=3
-      - TOTALCUENTAPROM=3
+      - TOTALCUENTAPROM=6
       - TOTALSUMTOP=7
       - TOTALPROMEDIO=3
       - ID=3
@@ -445,7 +445,7 @@ services:
       - MOMHOST=rabbitmq
       - COLACUENTAPROM=ColaCuentaProm
       - COLAPROMEDIO=ColaPromedio
-      - TOTALCUENTAPROM=3
+      - TOTALCUENTAPROM=6
       - TOTALTRANSFORMADORES=4
       - ID=0
       - LATIDOPORT=6060
@@ -481,7 +481,7 @@ services:
       - MOMHOST=rabbitmq
       - COLACUENTAPROM=ColaCuentaProm
       - COLAPROMEDIO=ColaPromedio
-      - TOTALCUENTAPROM=3
+      - TOTALCUENTAPROM=6
       - TOTALTRANSFORMADORES=4
       - ID=1
       - LATIDOPORT=6060
@@ -517,7 +517,7 @@ services:
       - MOMHOST=rabbitmq
       - COLACUENTAPROM=ColaCuentaProm
       - COLAPROMEDIO=ColaPromedio
-      - TOTALCUENTAPROM=3
+      - TOTALCUENTAPROM=6
       - TOTALTRANSFORMADORES=4
       - ID=2
       - LATIDOPORT=6060
@@ -629,6 +629,111 @@ services:
       - ID=2
     volumes:
       - state-cuenta_prom_2:/states
+
+  cuenta_prom_3:
+    build:
+      context: ./src/
+      dockerfile: cuentaProm/Dockerfile
+    container_name: cuenta_prom_3
+    depends_on:
+        rabbitmq:
+          condition: service_healthy
+        gateway:
+          condition: service_started
+        nodo-base:
+          condition: service_started
+        clasificador_0:
+          condition: service_started
+        clasificador_1:
+          condition: service_started
+        clasificador_2:
+          condition: service_started
+        transformador_0:
+          condition: service_started
+        transformador_1:
+          condition: service_started
+        transformador_2:
+          condition: service_started
+    environment:
+      - PYTHONUNBUFFERED=1
+      - MOMHOST=rabbitmq
+      - LATIDOPORT=6060
+      - COLACUENTAPROM=ColaCuentaProm
+      - COLARESPUESTAS=Respuestas
+      - TOTALTRANSFORMADORES=4
+      - ID=3
+    volumes:
+      - state-cuenta_prom_3:/states
+
+  cuenta_prom_4:
+    build:
+      context: ./src/
+      dockerfile: cuentaProm/Dockerfile
+    container_name: cuenta_prom_4
+    depends_on:
+        rabbitmq:
+          condition: service_healthy
+        gateway:
+          condition: service_started
+        nodo-base:
+          condition: service_started
+        clasificador_0:
+          condition: service_started
+        clasificador_1:
+          condition: service_started
+        clasificador_2:
+          condition: service_started
+        transformador_0:
+          condition: service_started
+        transformador_1:
+          condition: service_started
+        transformador_2:
+          condition: service_started
+    environment:
+      - PYTHONUNBUFFERED=1
+      - MOMHOST=rabbitmq
+      - LATIDOPORT=6060
+      - COLACUENTAPROM=ColaCuentaProm
+      - COLARESPUESTAS=Respuestas
+      - TOTALTRANSFORMADORES=4
+      - ID=4
+    volumes:
+      - state-cuenta_prom_4:/states
+
+  cuenta_prom_5:
+    build:
+      context: ./src/
+      dockerfile: cuentaProm/Dockerfile
+    container_name: cuenta_prom_5
+    depends_on:
+        rabbitmq:
+          condition: service_healthy
+        gateway:
+          condition: service_started
+        nodo-base:
+          condition: service_started
+        clasificador_0:
+          condition: service_started
+        clasificador_1:
+          condition: service_started
+        clasificador_2:
+          condition: service_started
+        transformador_0:
+          condition: service_started
+        transformador_1:
+          condition: service_started
+        transformador_2:
+          condition: service_started
+    environment:
+      - PYTHONUNBUFFERED=1
+      - MOMHOST=rabbitmq
+      - LATIDOPORT=6060
+      - COLACUENTAPROM=ColaCuentaProm
+      - COLARESPUESTAS=Respuestas
+      - TOTALTRANSFORMADORES=4
+      - ID=5
+    volumes:
+      - state-cuenta_prom_5:/states
 
   sum_top_0:
     build:
@@ -1151,6 +1256,9 @@ volumes:
   state-cuenta_prom_0:
   state-cuenta_prom_1:
   state-cuenta_prom_2:
+  state-cuenta_prom_3:
+  state-cuenta_prom_4:
+  state-cuenta_prom_5:
   state-sum_top_0:
   state-sum_top_1:
   state-sum_top_2:

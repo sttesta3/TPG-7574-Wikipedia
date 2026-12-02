@@ -28,6 +28,8 @@ services:
       - TOTALTOPEOF=1
       - TOTALCUENTAPROMEOF=3
       - LATIDOPORT=6060
+    volumes:
+      - state-gateway:/states
     healthcheck:
       test: ['CMD', 'python3', '-c', "import socket; s=socket.create_connection(('127.0.0.1', 8000), timeout=2); s.close()"]
       interval: 2s
@@ -889,6 +891,7 @@ services:
       - SERVICIOS=clasificador_0,clasificador_1,clasificador_2,transformador_0,transformador_1,transformador_2,img_descargador_0,promedio_0,promedio_1,promedio_2,cuenta_prom_0,cuenta_prom_1,cuenta_prom_2,sum_top_0,sum_top_1,sum_top_2,agregador_top_0,agregador_top_1,agregador_top_2,join_top_0,join_top_1,join_top_2
 
 volumes:
+  state-gateway:
   state-clasificador_0:
   state-clasificador_1:
   state-clasificador_2:

@@ -4,6 +4,7 @@ import socket
 import signal
 import logging
 import threading
+from wal import Wal
 import multiprocessing
 from latido import Latido
 from middleware import MessageMiddlewareQueue
@@ -12,26 +13,27 @@ from protocolo.mensajesCliente import recvMensaje, FinMensaje
 from protocolo.mensajesSistema import FinMensajeSistema, LoteDataMensajeSistema, recvMensajeSistema, ClienteMuertoMensajeSistema
 
 GATEWAYHOST = os.environ["GATEWAYHOST"]
+LATIDOPORT = int(os.environ["LATIDOPORT"])
 GATEWAYPORT = int(os.environ["GATEWAYPORT"])
-LOTE = int(os.environ["LOTE"])
+
 MOMHOST = os.environ["MOMHOST"]
 COLADATOS = os.environ["COLADATOS"]
 COLARESPUESTAS = os.environ["COLARESPUESTAS"]
 TOTALCLASIFICADORES = int(os.environ["TOTALCLASIFICADORES"])
-LATIDOPORT = int(os.environ["LATIDOPORT"])
 
-TOTALCLASIFEOF = int(os.environ["TOTALCLASIFEOF"])
 TOTALIMGEOF = int(os.environ["TOTALIMGEOF"])
-TOTALAGRTOPEOF = int(os.environ["TOTALAGRTOPEOF"])
 TOTALTOPEOF = int(os.environ["TOTALTOPEOF"])
+TOTALCLASIFEOF = int(os.environ["TOTALCLASIFEOF"])
+TOTALAGRTOPEOF = int(os.environ["TOTALAGRTOPEOF"])
 TOTALCUENTAPROMEOF = int(os.environ["TOTALCUENTAPROMEOF"])
 TOTAL_EOFS_ESPERADOS = TOTALCLASIFEOF + TOTALIMGEOF + TOTALAGRTOPEOF + TOTALTOPEOF + TOTALCUENTAPROMEOF
+
+LOTE = int(os.environ["LOTE"])
 
 # Cada cliente se guarda como [socket]
 SOCKET = 0
 
-def manejarPeticion(clienteId: uuid, clientSocket: socket.socket) -> None:
-    logging.basicConfig(level=logging.INFO)
+def manejarPeticion(clienteId: uuid, clientSocket: socket.socket) -> None:    
     logging.debug(f"manejando cliente {clienteId}")
     try:
         colasDatos = [MessageMiddlewareQueue(MOMHOST, COLADATOS + "_" + str(i)) for i in range(TOTALCLASIFICADORES)]
@@ -50,12 +52,10 @@ def manejarPeticion(clienteId: uuid, clientSocket: socket.socket) -> None:
                 particion = (clienteId.int + contador_mensajes) % TOTALCLASIFICADORES
                 colasDatos[particion].send(LoteDataMensajeSistema(clienteId, mensaje, contador_mensajes).aBytes())
     except socket.error:
-        # TODO: si se cae el gateway hacer lo mismo
         for cola in colasDatos:
             cola.send(ClienteMuertoMensajeSistema(clienteId).aBytes())
     except Exception as e:
-        print(e)
-        logging.warning(e)
+        logging.error(e)
     finally:
         for cola in colasDatos:
             cola.close()
@@ -71,7 +71,7 @@ def manejarRespuesta(clientes: dict) -> None:
             respuesta = recvMensajeSistema(message)
             clienteId = respuesta.clienteId
             if clienteId not in clientes:
-                logging.info(f"Descarto respuesta de {clienteId}: cliente ya finalizado")
+                logging.debug(f"Descarto respuesta de {clienteId}: cliente ya finalizado")
                 ack()
                 return
             clienteSocket = clientes[clienteId][SOCKET]
@@ -80,19 +80,19 @@ def manejarRespuesta(clientes: dict) -> None:
             if isinstance(respuesta, FinMensajeSistema):
                 fines = finesRecibidos.setdefault(clienteId, set())
                 if respuesta.origen in fines:
-                    logging.info(f"Descarto Fin duplicado de {respuesta.origen} para {clienteId}")
+                    logging.debug(f"Descarto Fin duplicado de {respuesta.origen} para {clienteId}")
                 else:
                     fines.add(respuesta.origen)
                     if len(fines) == TOTAL_EOFS_ESPERADOS:
                         FinMensaje(clienteSocket).send()
-                        logging.info(f"Cliente {clienteId} finalizado")
+                        logging.debug(f"Cliente {clienteId} finalizado")
                         del clientes[clienteId]
                         finesRecibidos.pop(clienteId, None)
                         respuestasVistas.pop(clienteId, None)
             else:
                 vistas = respuestasVistas.setdefault(clienteId, set())
                 if respuesta.idRespuesta in vistas:
-                    logging.info(f"Descarto respuesta duplicada {respuesta.idRespuesta} de {clienteId}")
+                    logging.debug(f"Descarto respuesta duplicada {respuesta.idRespuesta} de {clienteId}")
                 else:
                     sendRespuesta(clienteSocket, respuesta.aRespuestaGateway())
                     vistas.add(respuesta.idRespuesta)
@@ -104,14 +104,27 @@ def manejarRespuesta(clientes: dict) -> None:
     colaRespuestas.start_consuming(_consumirRespuesta)
 
 
-def manejarSigterm(clientes: dict, serverSocket: socket.socket, sigtermRecivida) -> None:
-    sigtermRecivida.value = 1
-    serverSocket.shutdown(socket.SHUT_RDWR)
-    for cliente in clientes.values():
-        cliente.shutdown(socket.SHUT_RDWR)
+def recuperar(wal: Wal):
+    try:
+        colasDatos = [MessageMiddlewareQueue(MOMHOST, COLADATOS + "_" + str(i)) for i in range(TOTALCLASIFICADORES)]
+
+        for clienteBytes in wal.recuperarMensajes():
+            clienteId = uuid.UUID(bytes = clienteBytes)
+            for cola in colasDatos:
+                cola.send(ClienteMuertoMensajeSistema(clienteId).aBytes())
+    except Exception as e:
+        print(e)
+        logging.warning(e)
+    finally:
+        for cola in colasDatos:
+            cola.close()
 
 
 def iniciar():
+    wal = Wal()
+
+    recuperar(wal)
+
     with multiprocessing.Manager() as manager:
         # TODO: unico dato en memoria (se puede caer el gateway??)
         clientes = manager.dict()
@@ -130,7 +143,9 @@ def iniciar():
                             continue
                         else: 
                             clientId = uuid.uuid4()
-                            clientes[clientId] = [clientSocket]  # [SOCKET]
+                            clientes[clientId] = [clientSocket]
+
+                            wal.guardarMensaje(clientId.bytes)
                             
                             processes_pool.apply_async(manejarPeticion, args=(clientId, clientSocket))
                     except socket.error:
@@ -144,17 +159,22 @@ def iniciar():
     return 0
 
 
+def manejarSigterm(clientes: dict, serverSocket: socket.socket, sigtermRecivida) -> None:
+    sigtermRecivida.value = 1
+    serverSocket.shutdown(socket.SHUT_RDWR)
+    for cliente in clientes.values():
+        cliente.shutdown(socket.SHUT_RDWR)
+
 
 def main() -> None:
-    logging.basicConfig(level=logging.INFO)
+    logging.basicConfig(level=logging.DEBUG)
 
     latido = Latido()
     thread_latido = threading.Thread(target=latido.start, daemon=True)
     thread_latido.start()
 
-    
-
     iniciar()
+    thread_latido.join()
 
 
 if __name__ == "__main__":

@@ -7,7 +7,7 @@ def caos(servicios: list):
     
 
     while True:
-        randomSleep = random.randint(1,10)
+        randomSleep = random.randint(1,5)
         time.sleep(float(randomSleep))
 
         randomProba = random.randint(1,3)

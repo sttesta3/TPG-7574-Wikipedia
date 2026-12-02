@@ -1,13 +1,14 @@
 import os
-import logging
 import signal
+import logging
 import threading
+import traceback
 from wal import Wal
 from latido import Latido
 from contadorEof import contadorEof
 from middleware import MessageMiddlewareQueue
-from protocolo.mensajesCliente import LENGUAJEINGLES, LENGUAJEFRANCES
-from protocolo.mensajesSistema import recvMensajeSistema, FinMensajeSistema,ClienteMuertoMensajeSistema, LoteDataMensajeSistema, ImgMensajeSistema, ImgLoteMensajeSistema, Respuesta1MensajeSistema, TransformadorMensajeSistema, TransformadorLoteMensajeSistema, ETAPA_CLASIFICADOR, origenGateway
+from protocolo.mensajesCliente import LENGUAJEINGLES
+from protocolo.mensajesSistema import recvMensajeSistema, FinMensajeSistema, ClienteMuertoMensajeSistema, LoteDataMensajeSistema, ImgMensajeSistema, ImgLoteMensajeSistema, Respuesta1MensajeSistema, TransformadorMensajeSistema, TransformadorLoteMensajeSistema, ETAPA_CLASIFICADOR, origenGateway
 
 
 MOMHOST = os.environ["MOMHOST"]
@@ -17,19 +18,18 @@ COLAIMGDESCARGA = os.environ["COLAIMGDESCARGA"]
 COLATRANSFORMADOR = os.environ["COLATRANSFORMADOR"]
 TOTALTRANSFORMADORES = int(os.environ["TOTALTRANSFORMADORES"])
 TOTALIMGDESCARGADORES = int(os.environ["TOTALIMGDESCARGADORES"])
+
 ID = int(os.environ["ID"])
 
 class Clasificador:
     def __init__(self):
-        self.colaDatos = MessageMiddlewareQueue(MOMHOST, COLADATOS + "_" + str(ID))
         self.colaRespuestas = MessageMiddlewareQueue(MOMHOST, COLARESPUESTAS)
+        self.colaDatos = MessageMiddlewareQueue(MOMHOST, COLADATOS + "_" + str(ID))
         self.colaImgDescarga = [MessageMiddlewareQueue(MOMHOST, COLAIMGDESCARGA + "_" + str(i)) for i in range(TOTALIMGDESCARGADORES)]
         self.colaTransformador = [MessageMiddlewareQueue(MOMHOST, COLATRANSFORMADOR + "_" + str(i)) for i in range(TOTALTRANSFORMADORES)]
 
-        # El unico nodo anterior es el gateway
-        self.contador = contadorEof(1)
-
         self.wal = Wal()
+        self.contador = contadorEof(1) # El unico nodo anterior es el gateway
 
 
     def _procesarData(self, loteMensaje: LoteDataMensajeSistema) -> None:
@@ -54,32 +54,48 @@ class Clasificador:
         clienteId = fin.clienteId
         self.colaRespuestas.send(FinMensajeSistema(clienteId, origen=origenGateway(ETAPA_CLASIFICADOR, ID)).aBytes())
 
-        logging.info(f"Mando EOF de {clienteId} con total {fin.totalMsg}")
+        logging.debug(f"Mando EOF de {clienteId} con total {fin.totalMsg}")
         for cola in self.colaImgDescarga + self.colaTransformador:
             cola.send(FinMensajeSistema(clienteId, fin.totalMsg, ID).aBytes())
         self.contador.finalizar(clienteId)
 
 
+    def _abortarCliente(self, clienteId, bytes: bytes) -> None:
+        for cola in self.colaImgDescarga + self.colaTransformador:
+            cola.send(bytes)
+        self.contador.finalizar(clienteId)
+
+
+    def _procesarMensaje(self, bytes: bytes):
+        mensaje = recvMensajeSistema(bytes)
+        if self.contador.yaFinalizado(mensaje.clienteId):
+            logging.debug(f"Descarto mensaje de {mensaje.clienteId}: cliente ya finalizado")
+        elif isinstance(mensaje, FinMensajeSistema):
+            if self.contador.eofRecibido(mensaje.clienteId, mensaje.origen):
+                self._finalizarCliente(mensaje)
+        elif isinstance(mensaje, ClienteMuertoMensajeSistema):
+            self._abortarCliente(mensaje.clienteId, bytes)
+        elif self.contador.yaProcesado(mensaje.clienteId, mensaje.secuencia):
+            logging.debug(f"Descarto lote {mensaje.secuencia} de {mensaje.clienteId}: duplicado")
+        else:
+            self._procesarData(mensaje)
+            self.contador.procesado(mensaje.clienteId, mensaje.secuencia)
+
+
     def procesarMensaje(self, bytes, ack, nack):
         try:
-            mensaje = recvMensajeSistema(bytes)
+            
             self.wal.guardarMensaje(bytes)
 
-            if isinstance(mensaje, FinMensajeSistema):
-                if self.contador.eofRecibido(mensaje.clienteId, mensaje.origen):
-                    self._finalizarCliente(mensaje)
-            elif self.contador.yaFinalizado(mensaje.clienteId) or self.contador.yaProcesado(mensaje.clienteId, mensaje.secuencia):
-                logging.info(f"Descarto lote {mensaje.secuencia} de {mensaje.clienteId}")
-            else:
-                self._procesarData(mensaje)
-                self.contador.procesado(mensaje.clienteId, mensaje.secuencia)
+            self._procesarMensaje(bytes)
             
             if self.wal.tiempoDeCheckpoint():
                 self.wal.guardarEstado({}, self.contador.state())
             ack()
 
         except Exception as e:
-            logging.info(e)
+            logging.error(e)
+            logging.error(traceback.format_exc())
             nack()
 
 
@@ -89,19 +105,11 @@ class Clasificador:
             self.contador.load_state(contador)
 
             for logBytes in self.wal.recuperarMensajes():
-                log = recvMensajeSistema(logBytes)
+                self._procesarMensaje(logBytes)
 
-                if isinstance(log, FinMensajeSistema):
-                    if self.contador.eofRecibido(log.clienteId, log.origen):
-                        self._finalizarCliente(log.clienteId)
-                        self.contador.finalizar(log.clienteId)
-                elif self.contador.yaFinalizado(log.clienteId) or self.contador.yaProcesado(log.clienteId, log.secuencia):
-                    logging.debug(f"Descarto lote {log.secuencia} de {log.clienteId}")
-                else:
-                    self.contador.procesado(log.clienteId, log.secuencia)
-                    self._procesarData(log)
         except Exception as e:
-            print(e)
+            logging.error(e)
+            logging.error(traceback.format_exc())
 
 
     def iniciar(self):
@@ -113,6 +121,7 @@ class Clasificador:
 
         self.colaDatos.start_consuming(self.procesarMensaje)
         self._close_connections()
+        thread_latido.join()
 
 
     def manejarSigterm(self) -> None:

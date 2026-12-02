@@ -92,7 +92,7 @@ class ClienteMuertoMensajeSistema(MensajeSistema):
     
 
     def deBytes(self, bytes):
-        self.clienteId = uuid.UUID(bytes)
+        self.clienteId = uuid.UUID(bytes=bytes[0:16])
 
 
 class LoteDataMensajeSistema(MensajeSistema):

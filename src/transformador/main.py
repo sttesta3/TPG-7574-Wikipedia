@@ -82,7 +82,7 @@ class Transformador:
 
     def _finalizarCliente(self, fin: FinMensajeSistema) -> None:
         clienteId = fin.clienteId
-        logging.info(f"Mando EOF de {clienteId} con total {fin.totalMsg}")
+        logging.debug(f"Mando EOF de {clienteId} con total {fin.totalMsg}")
         eof = FinMensajeSistema(clienteId, fin.totalMsg, ID).aBytes()
 
         # Cada nodo de la etapa siguiente espera el EOF de todos los transformadores
@@ -92,31 +92,40 @@ class Transformador:
         self.contador.finalizar(clienteId)
 
 
+    def _abortarCliente(self, clienteId, bytes: bytes) -> None:
+        for cola in self.colaSumTop + self.colaCuentaProm + self.colaPromedio:
+            cola.send(bytes)
+        self.contador.finalizar(clienteId)
+
+
+    def _procesarMensaje(self, bytes):
+        mensaje = recvMensajeSistema(bytes)
+        if self.contador.yaFinalizado(mensaje.clienteId):
+            logging.debug(f"Descarto mensaje de {mensaje.clienteId}: cliente ya finalizado")
+        elif isinstance(mensaje, FinMensajeSistema):
+            if self.contador.eofRecibido(mensaje.clienteId, mensaje.origen):
+                self._finalizarCliente(mensaje)
+        elif isinstance(mensaje, ClienteMuertoMensajeSistema):
+            self._abortarCliente(mensaje.clienteId, bytes)
+        elif self.contador.yaProcesado(mensaje.clienteId, mensaje.secuencia):
+            logging.debug(f"Descarto lote {mensaje.secuencia} de {mensaje.clienteId}: duplicado")
+        else:
+            self._procesarData(mensaje)
+            self.contador.procesado(mensaje.clienteId, mensaje.secuencia)
+
+
     def procesarMensaje(self, bytes, ack, nack):
         try:
-            mensaje = recvMensajeSistema(bytes)
             self.wal.guardarMensaje(bytes)
 
-            if isinstance(mensaje, FinMensajeSistema):
-                if self.contador.eofRecibido(mensaje.clienteId, mensaje.origen):
-                    self._finalizarCliente(mensaje)
-            elif self.contador.yaFinalizado(mensaje.clienteId) or self.contador.yaProcesado(mensaje.clienteId, mensaje.secuencia):
-                logging.info(f"Descarto lote {mensaje.secuencia} de {mensaje.clienteId}")
-            elif isinstance(mensaje, ClienteMuertoMensajeSistema):
-                self.colaCuentaProm.send(bytes)
-                self.colaSumTop.send(bytes)
-                for i in range(TOTALPROMEDIO):
-                    self.colaPromedio[i].send(bytes)
-            else:
-                self._procesarData(mensaje)
-                self.contador.procesado(mensaje.clienteId, mensaje.secuencia)
+            self._procesarMensaje(bytes)
 
             if self.wal.tiempoDeCheckpoint():
                 self.wal.guardarEstado({}, self.contador.state())
             ack()
         except Exception as e:
-            logging.info(e)
-            logging.info(traceback.format_exc())
+            logging.error(e)
+            logging.error(traceback.format_exc())
             nack()
 
 
@@ -126,20 +135,11 @@ class Transformador:
             self.contador.load_state(contador)
 
             for logBytes in self.wal.recuperarMensajes():
-                log = recvMensajeSistema(logBytes)
+                self._procesarMensaje(logBytes)
 
-                if isinstance(log, FinMensajeSistema):
-                    if self.contador.eofRecibido(log.clienteId, log.origen):
-                        self._finalizarCliente(log.clienteId)
-                        self.contador.finalizar(log.clienteId)
-                elif self.contador.yaFinalizado(log.clienteId) or self.contador.yaProcesado(log.clienteId, log.secuencia):
-                    logging.debug(f"Descarto lote {log.secuencia} de {log.clienteId}")
-                else:
-                    self.contador.procesado(log.clienteId, log.secuencia)
-                    self._procesarData(log)
         except Exception as e:
-            print(f"{e}")
-            print(traceback.format_exc())
+            logging.error(e)
+            logging.error(traceback.format_exc())
     
 
     def iniciar(self):
@@ -153,11 +153,7 @@ class Transformador:
 
     def _close_connections(self):
         self.colaTransformador.close()
-        for cola in self.colaSumTop:
-            cola.close()
-        for cola in self.colaCuentaProm:
-            cola.close()
-        for cola in self.colaPromedio:
+        for cola in self.colaSumTop + self.colaCuentaProm + self.colaPromedio:
             cola.close()
 
 

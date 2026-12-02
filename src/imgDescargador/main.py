@@ -10,7 +10,7 @@ import email.utils
 from latido import Latido
 from datetime import datetime, timezone
 from contadorEof import contadorEof
-from protocolo.mensajesSistema import recvMensajeSistema, FinMensajeSistema, ImgMensajeSistema, ImgLoteMensajeSistema, Respuesta2MensajeSistema, ETAPA_IMG, origenGateway
+from protocolo.mensajesSistema import recvMensajeSistema, FinMensajeSistema, ClienteMuertoMensajeSistema, ImgMensajeSistema, ImgLoteMensajeSistema, Respuesta2MensajeSistema, ETAPA_IMG, origenGateway
 from middleware import MessageMiddlewareQueue
 
 MOMHOST = os.environ["MOMHOST"]
@@ -120,7 +120,7 @@ class ImgDescargador:
         # Las descargas son asincronas: el EOF puede llegar con lotes todavia descargandose
         await asyncio.gather(*[asyncio.wrap_future(lote) for lote in lotesEnCurso], return_exceptions=True)
         self.colaRespuestas.send(FinMensajeSistema(clienteId, origen=origenGateway(ETAPA_IMG, ID)).aBytes())
-        logging.info(f"Mando EOF de {clienteId}")
+        logging.debug(f"Mando EOF de {clienteId}")
 
 
     def _finalizarCliente(self, clienteId) -> None:
@@ -137,25 +137,32 @@ class ImgDescargador:
         await asyncio.gather(*pendientes, return_exceptions=True)
 
 
+    def _abortarCliente(self, clienteId) -> None:
+        for lote in self.lotesEnCurso.pop(clienteId, []):
+            lote.cancel()
+        self.contador.finalizar(clienteId)
+
+
     def procesarMensaje(self, bytes, ack, nack):
         try:
-            # TODO: agregar el ClienteMuertoMensajeSistema
             mensaje = recvMensajeSistema(bytes)
-            if isinstance(mensaje, FinMensajeSistema):
+            if self.contador.yaFinalizado(mensaje.clienteId):
+                logging.debug(f"Descarto mensaje de {mensaje.clienteId}: cliente ya finalizado")
+            elif isinstance(mensaje, FinMensajeSistema):
                 if self.contador.eofRecibido(mensaje.clienteId, mensaje.origen):
                     self._finalizarCliente(mensaje.clienteId)
-            elif self.contador.yaFinalizado(mensaje.clienteId):
-                logging.info(f"Descarto lote {mensaje.secuencia} de {mensaje.clienteId}: cliente ya finalizado")
+            elif isinstance(mensaje, ClienteMuertoMensajeSistema):
+                self._abortarCliente(mensaje.clienteId)
             elif self.contador.yaProcesado(mensaje.clienteId, mensaje.secuencia):
-                logging.info(f"Descarto lote {mensaje.secuencia} de {mensaje.clienteId}: duplicado")
+                logging.debug(f"Descarto lote {mensaje.secuencia} de {mensaje.clienteId}: duplicado")
             else:
                 lote = asyncio.run_coroutine_threadsafe(self._procesarLote(mensaje), self.eventLoop)
                 self.lotesEnCurso.setdefault(mensaje.clienteId, []).append(lote)
                 self.contador.procesado(mensaje.clienteId, mensaje.secuencia)
             ack()
         except Exception as e:
-            logging.info(e)
-            logging.info(traceback.format_exc())
+            logging.error(e)
+            logging.error(traceback.format_exc())
             nack()
 
 

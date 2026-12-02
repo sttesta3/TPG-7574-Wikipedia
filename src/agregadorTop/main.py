@@ -1,26 +1,28 @@
 import os
+import uuid
 import signal
 import logging
 import traceback
 import threading
+from wal import Wal
 from latido import Latido
 from contadorEof import contadorEof
-from wal import Wal
 from middleware import MessageMiddlewareQueue
 from protocolo.mensajesSistema import recvMensajeSistema, FinMensajeSistema, PalabrasLoteMensajeSistema, PalabrasMensajeSistema, Respuesta3MensajeSistema, ETAPA_AGREGADOR, origenGateway, ClienteMuertoMensajeSistema
-import json 
-import sys 
+
 
 MOMHOST = os.environ["MOMHOST"]
 COLASUMTOP = os.environ["COLASUMTOP"]
-COLARESPUESTAS = os.environ["COLARESPUESTAS"]
-COLATOPPARCIAL = os.environ["COLATOPPARCIAL"]
 COLATOPGLOBAL = os.environ["COLATOPGLOBAL"]
 TOTALSUMTOP = int(os.environ["TOTALSUMTOP"])
+COLARESPUESTAS = os.environ["COLARESPUESTAS"]
+COLATOPPARCIAL = os.environ["COLATOPPARCIAL"]
 TOTALTOPGLOBAL = int(os.environ["TOTALTOPGLOBAL"])
-TOP_SIZE=20
-LOTE = int(os.environ.get("LOTE",100))
+
+TOP_SIZE = 20
 ID = os.environ["ID"]
+LOTE = int(os.environ.get("LOTE",100))
+
 
 class PalabrasPorIdioma:
     def __init__(self, palabras: dict[str,list] | None = None):
@@ -41,31 +43,33 @@ class PalabrasPorIdioma:
         self.palabras[palabra] = actual
         return duplicada
 
+
     def mergeTop(self) -> dict[str, int]:
         result = {}
         for clave, valor in self.palabras.items():
             result[clave] = valor[0]
         return result
 
+
     def serialize(self) -> dict[str, list]:
         return self.palabras
 
-    def deserialize(self, palabras: dict[str, list]): 
-        self.palabras = palabras 
 
 class AgregadorTop:
     def __init__(self):
+        self.colaRespuestas = MessageMiddlewareQueue(MOMHOST, COLARESPUESTAS)
         self.colaTopParcial = MessageMiddlewareQueue(MOMHOST, COLATOPPARCIAL + "_" + str(ID))
         self.colaTopGlobal = [MessageMiddlewareQueue(MOMHOST, COLATOPGLOBAL + "_" + str(i)) for i in range(TOTALTOPGLOBAL)]
-        self.colaRespuestas = MessageMiddlewareQueue(MOMHOST, COLARESPUESTAS)
          
-        self.clientes = {}
-        self.contador = contadorEof(TOTALSUMTOP)
         self.wal = Wal()
+        self.clientes : dict[uuid.UUID, PalabrasPorIdioma] = {}
+        self.contador = contadorEof(TOTALSUMTOP)
+
 
     def _procesarData(self, mensajes: PalabrasLoteMensajeSistema) -> None:
         mensaje = mensajes.mensajes[0]
         clienteId = mensajes.clienteId
+
         if clienteId not in self.clientes:
             self.clientes[clienteId] = PalabrasPorIdioma()
 
@@ -81,6 +85,7 @@ class AgregadorTop:
                     self.colaRespuestas.send(mensaje_salida)
                     duplicadas = []
                     tanda += 1
+
         if len(duplicadas) > 0:
             idRespuesta = (ETAPA_AGREGADOR, int(ID), mensajes.secuencia, tanda)
             mensaje_salida = Respuesta3MensajeSistema(clienteId, duplicadas, idRespuesta).aBytes()
@@ -91,22 +96,46 @@ class AgregadorTop:
         top = sorted(palabras.items(), key=lambda item: item[1], reverse=True)
         return dict(top[:TOP_SIZE])
 
+
     def _procesarEOF(self, mensaje: FinMensajeSistema) -> None:
-        if self.contador.eofRecibido(mensaje.clienteId, mensaje.origen) and mensaje.clienteId in self.clientes:
-            palabras = self.clientes.pop(mensaje.clienteId)
-           
+        if self.contador.eofRecibido(mensaje.clienteId, mensaje.origen):
+            palabras = self.clientes.pop(mensaje.clienteId, None)
+
             mensaje_eof = FinMensajeSistema(mensaje.clienteId, origen=origenGateway(ETAPA_AGREGADOR, int(ID))).aBytes()
             self.colaRespuestas.send(mensaje_eof)
 
             nodo = mensaje.clienteId.int % TOTALTOPGLOBAL
-            mensaje_top_global = PalabrasLoteMensajeSistema(mensaje.clienteId, [PalabrasMensajeSistema( palabras=self._top20(palabras.mergeTop()), url="", lenguaje=0)], int(ID)).aBytes()
-#            print(mensaje_top_global)
-            self.colaTopGlobal[nodo].send(mensaje_top_global)
-            
+            if palabras is not None:
+                mensaje_top_global = PalabrasLoteMensajeSistema(mensaje.clienteId, [PalabrasMensajeSistema( palabras=self._top20(palabras.mergeTop()), url="", lenguaje=0)], int(ID)).aBytes()
+                self.colaTopGlobal[nodo].send(mensaje_top_global)
+
             mensaje_eof = FinMensajeSistema(mensaje.clienteId, origen=int(ID)).aBytes()
             self.colaTopGlobal[nodo].send(mensaje_eof)
 
             self.contador.finalizar(mensaje.clienteId)
+
+
+    def _abortarCliente(self, clienteId, bytes: bytes) -> None:
+        self.clientes.pop(clienteId, None)
+        for cola in self.colaTopGlobal:
+            cola.send(bytes)
+        self.contador.finalizar(clienteId)
+
+
+    def _procesarMensaje(self, bytes: bytes):
+        mensaje = recvMensajeSistema(bytes)
+        if self.contador.yaFinalizado(mensaje.clienteId):
+            logging.debug(f"Descarto mensaje de {mensaje.clienteId}: cliente ya finalizado")
+        elif isinstance(mensaje, FinMensajeSistema):
+            self._procesarEOF(mensaje)
+        elif isinstance(mensaje, ClienteMuertoMensajeSistema):
+            self._abortarCliente(mensaje.clienteId, bytes)
+        elif self.contador.yaProcesado(mensaje.clienteId, mensaje.secuencia):
+            logging.debug(f"Descarto parcial {mensaje.secuencia} de {mensaje.clienteId}: duplicado")
+        else:
+            self._procesarData(mensaje)
+            self.contador.procesado(mensaje.clienteId, mensaje.secuencia)
+
 
     def procesarMensaje(self, bytes, ack, nack):
         try:
@@ -118,42 +147,23 @@ class AgregadorTop:
                 self.wal.guardarEstado(self.clientes, self.contador.state())
             ack()
         except Exception as e:
-            logging.warning(e)
-            logging.warning(traceback.format_exc())
+            logging.error(e)
+            logging.error(traceback.format_exc())
             nack()
 
 
-    def _procesarMensaje(self, bytes):
-        mensaje = recvMensajeSistema(bytes)
-
-        if isinstance(mensaje, FinMensajeSistema):
-            self._procesarEOF(mensaje)
-        elif self.contador.yaFinalizado(mensaje.clienteId) or self.contador.yaProcesado(mensaje.clienteId, mensaje.secuencia):
-            logging.info(f"Descarto parcial {mensaje.secuencia} de {mensaje.clienteId}")
-        elif isinstance(mensaje, ClienteMuertoMensajeSistema):
-            for i in range(TOTALTOPGLOBAL):
-                self.colaTopGlobal[i].send(bytes)
-                self.colaTopParcial.send(bytes)
-        else:
-            self._procesarData(mensaje)
-            self.contador.procesado(mensaje.clienteId, mensaje.secuencia)
-
-
-    def _loadEstadoRecuperado(self, estado): 
-        for cliente, palabras in estado.items() : 
-            self.clientes[cliente] = PalabrasPorIdioma(palabras)
-
     def _recuperarse(self):
         try:
-            estado, contador = self.wal.recuperarEstadoPromedio()
-            self._loadEstadoRecuperado(estado) 
+            estado, contador = self.wal.recuperarEstadoPromedio() #se utiliza el de promedio porque lo trae "como esta"
+            self.clientes = {uuid.UUID(clienteId): PalabrasPorIdioma(palabras) for clienteId, palabras in estado.items()}
             self.contador.load_state(contador)
 
             for logBytes in self.wal.recuperarMensajes():
                 self._procesarMensaje(logBytes)
+                
         except Exception as e:
-            print(f"{e}")
-            print(traceback.format_exc())
+            logging.error(e)
+            logging.error(traceback.format_exc())
 
 
     def iniciar(self):        
@@ -165,6 +175,7 @@ class AgregadorTop:
 
         self.colaTopParcial.start_consuming(self.procesarMensaje)
         self._close_connections()
+        thread_latido.join()
 
 
     def manejarSigterm(self) -> None:
@@ -173,8 +184,10 @@ class AgregadorTop:
 
     def _close_connections(self):
         self.colaTopParcial.close()
+        self.colaRespuestas.close()
         for cola in self.colaTopGlobal:
             cola.close()
+
 
 
 def main() -> int:

@@ -7,12 +7,12 @@ def caos(servicios: list):
     
 
     while True:
-        randomSleep = random.randint(1,5)
+        randomSleep = random.randint(10, 15)
         time.sleep(float(randomSleep))
 
         servicio = random.randint(0, len(servicios)-1)
 
-        if "cliente" in servicios[servicio].lower() or "rabbitmq" in servicios[servicio].lower():
+        if "cliente" in servicios[servicio].lower() or "rabbitmq" in servicios[servicio].lower() or "maestro" in servicios[servicio].lower() or "gateway" in servicios[servicio].lower():
             continue
 
         subprocess.run(["sudo", "docker", "stop", servicios[servicio]])

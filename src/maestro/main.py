@@ -30,49 +30,47 @@ class Maestro:
 
     async def reiniciarServicio(self, servicio):
         print(f"reinicio {servicio}")
-        inicio = time.time()
-        subprocess.run(["docker", "restart", servicio], check=True)
+        proc = await asyncio.create_subprocess_exec("docker", "restart", servicio)
+
+        await proc.wait()
         conectado = False
         while not conectado:
             try:
                 reader, writer = await asyncio.open_connection(servicio, MAESTROPORT)
                 conectado = True
             except Exception as e:
-                logging.debug(f"Sigue sin levantarse {servicio}")
+                print(f"Sigue sin levantarse {servicio}")
                 await asyncio.sleep(1)
 
-            fin = time.time()
-            print(f"Tiempo de reinicio: {(fin - inicio)}")
-
-        self.nodos[servicio].setearLargo(lambda: self.pedirLatido(servicio, writer, reader))
+        self.nodos[servicio].setearLatido(lambda: self.pedirLatido(servicio, writer, reader))
         
 
     async def pedirLatido(self, servicio, writer, reader):
         try:
             writer.write(LATIDO_MENSAJE)
             await writer.drain() 
+
             inicio = time.time()
+            print(f"pido latido en {inicio} de {servicio}") 
 
-            print(f"pido latido: {inicio}")
-            self.nodos[servicio].setearLargo(lambda: self.reiniciarServicio(servicio))
-
-            await reader.readexactly(1)
-            
+            await asyncio.wait_for(reader.readexactly(1), timeout=3.0)
+        
             fin = time.time()
-            print(f"Tiempo de latido: {(fin - inicio)}")
+            print(f"respuesta en {fin} de {servicio}")
 
-            self.nodos[servicio].setearLargo(lambda: self.pedirLatido(servicio, writer, reader))
+            self.nodos[servicio].setearLatido(lambda: self.pedirLatido(servicio, writer, reader))
 
+        except asyncio.TimeoutError:
+            print(f"Timeout esperando latido de {servicio} en {time.time()}")
+            await self.reiniciarServicio(servicio)
         except Exception as e:
             logging.debug(e)
             logging.debug(traceback.format_exc())
-            self.nodos[servicio].setearCorto(lambda: self.reiniciarServicio(servicio))
+            await self.reiniciarServicio(servicio)
             return
 
 
     async def controlar(self):
-        logging.info("AAA")
-        print("Gane como lider")
         self.loop = asyncio.get_running_loop()
 
         for servicio in SERVICIOS.split(","):
@@ -81,6 +79,7 @@ class Maestro:
                 self.nodos[servicio] = Timer()
                 asyncio.create_task(self.pedirLatido(servicio, writer, reader))
             except Exception as e:
+                print(f"no se pudo conectar a {servicio}")
                 logging.debug(e)
                 asyncio.create_task(self.reiniciarServicio(servicio))
         
@@ -95,7 +94,8 @@ class Maestro:
 
 
     def iniciarControl(self, exLiderId: int):
-
+        logging.info("soy lider")
+        print("Soy lider")
         if exLiderId is not None:
             logging.debug("reinicio lider")
             subprocess.run(["docker", "restart", "maestro_"+str(exLiderId)], check=True)

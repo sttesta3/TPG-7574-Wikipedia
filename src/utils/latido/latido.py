@@ -5,7 +5,7 @@ from safeSocket import safeSend, safeRecv
 LATIDOPORT = int(os.environ["LATIDOPORT"])
 
 LATIDO_MENSAJE = b'\x01'
-import time
+
 class Latido():
     def __init__(self, pikaConnection = None) -> None:
         self.pikaConnection = pikaConnection
@@ -20,6 +20,8 @@ class Latido():
             while True:
                 try:
                     _ = safeRecv(maestroSocket, 1)
+                    safeSend(maestroSocket, LATIDO_MENSAJE)
+                    continue
                     if self.pikaConnection != None:
                         self.pikaConnection.add_callback_threadsafe(lambda: latir(maestroSocket))
                     else:

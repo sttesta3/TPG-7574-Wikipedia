@@ -17,7 +17,7 @@ class Timer():
     
 
     def setearLatido(self, fn):
-        self._setear(350, 350, fn)
+        self._setear(900, 1500, fn)
 
     def setearLargo(self, fn):
         self._setear(PISO_MINIMO * 10, PISO_MINIMO * 20, fn)

@@ -20,6 +20,8 @@ class Latido():
             while True:
                 try:
                     _ = safeRecv(maestroSocket, 1)
+                    safeSend(maestroSocket, LATIDO_MENSAJE)
+                    pass
                     if self.pikaConnection != None:
                         self.pikaConnection.add_callback_threadsafe(lambda: latir(maestroSocket))
                     else:

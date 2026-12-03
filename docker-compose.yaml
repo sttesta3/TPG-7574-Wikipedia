@@ -1028,6 +1028,10 @@ volumes:
   state-sum_top_0:
   state-sum_top_1:
   state-sum_top_2:
+  state-sum_top_3:
+  state-sum_top_4:
+  state-sum_top_5:
+  state-sum_top_6:
   state-agregador_top_0:
   state-agregador_top_1:
   state-agregador_top_2:

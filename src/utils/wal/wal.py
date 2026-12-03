@@ -12,7 +12,7 @@ PATH_CTD = "/states/contador"
 PATH_EST_TMP = f"{PATH_EST}_TMP"
 PATH_CTD_TMP = f"{PATH_CTD}_TMP"
 
-MENSAJES_PARA_CHECKPOINT = 10
+MENSAJES_PARA_CHECKPOINT = 100
 
 BEGINCKPT = b'\x00'
 TMPCKPT = b'\x01'
@@ -76,7 +76,9 @@ class Wal(ABC):
 
 
     def _normalize_keys(self, content):
-        if isinstance(content, dict):
+        if content is None:
+            return ""
+        elif isinstance(content, dict):
             return {str(k) if isinstance(k, uuid.UUID) else k: self._normalize_keys(v) for k, v in content.items()}
         elif isinstance(content, list) or isinstance(content, set):
             return [self._normalize_keys(item) for item in content]

@@ -70,13 +70,70 @@ services:
     environment:
     - DATASETPATHEN=/datasets/enwiki_namespace_0_
     - DATASETPATHFR=/datasets/frwiki_namespace_0_
-    - TOTALDATASETSEN=1
-    - TOTALDATASETSFR=1
+    - TOTALDATASETSEN=20
+    - TOTALDATASETSFR=20
     - GATEWAYHOST=gateway
     - GATEWAYPORT=8000
     - LOTE=64
     - PYTHONUNBUFFERED=1
     - ID=0
+    - DATASETINICIO=0
+    volumes:
+    - ./datasets:/datasets
+    - ./output:/output
+
+
+  cliente_1:
+    build:
+      context: ./src/
+      dockerfile: cliente/Dockerfile
+    container_name: cliente_1
+    depends_on:
+      gateway:
+        condition: service_healthy
+#    deploy:
+#      resources:
+#        limits:
+#          cpus: "0.5"
+#          memory: 512M
+    environment:
+    - DATASETPATHEN=/datasets/enwiki_namespace_0_
+    - DATASETPATHFR=/datasets/frwiki_namespace_0_
+    - TOTALDATASETSEN=20
+    - TOTALDATASETSFR=20
+    - GATEWAYHOST=gateway
+    - GATEWAYPORT=8000
+    - LOTE=64
+    - PYTHONUNBUFFERED=1
+    - ID=1
+    - DATASETINICIO=0
+    volumes:
+    - ./datasets:/datasets
+    - ./output:/output
+
+  cliente_2:
+    build:
+      context: ./src/
+      dockerfile: cliente/Dockerfile
+    container_name: cliente_2
+    depends_on:
+      gateway:
+        condition: service_healthy
+#    deploy:
+#      resources:
+#        limits:
+#          cpus: "0.5"
+#          memory: 512M
+    environment:
+    - DATASETPATHEN=/datasets/enwiki_namespace_0_
+    - DATASETPATHFR=/datasets/frwiki_namespace_0_
+    - TOTALDATASETSEN=20
+    - TOTALDATASETSFR=20
+    - GATEWAYHOST=gateway
+    - GATEWAYPORT=8000
+    - LOTE=64
+    - PYTHONUNBUFFERED=1
+    - ID=2
     - DATASETINICIO=0
     volumes:
     - ./datasets:/datasets
@@ -218,7 +275,7 @@ services:
       - COLACUENTAPROM=ColaCuentaProm
       - TOTALCLASIFICADORES=3
       - TOTALCUENTAPROM=3
-      - TOTALSUMTOP=3
+      - TOTALSUMTOP=7
       - TOTALPROMEDIO=3
       - ID=0
       - LATIDOPORT=6060
@@ -252,7 +309,7 @@ services:
       - COLACUENTAPROM=ColaCuentaProm
       - TOTALCLASIFICADORES=3
       - TOTALCUENTAPROM=3
-      - TOTALSUMTOP=3
+      - TOTALSUMTOP=7
       - TOTALPROMEDIO=3
       - ID=1
       - LATIDOPORT=6060
@@ -286,7 +343,7 @@ services:
       - COLACUENTAPROM=ColaCuentaProm
       - TOTALCLASIFICADORES=3
       - TOTALCUENTAPROM=3
-      - TOTALSUMTOP=3
+      - TOTALSUMTOP=7
       - TOTALPROMEDIO=3
       - ID=2
       - LATIDOPORT=6060
@@ -596,6 +653,127 @@ services:
     volumes:
       - state-sum_top_2:/states
 
+  sum_top_3:
+    build:
+      context: ./src/
+      dockerfile: sumTop/Dockerfile
+    container_name: sum_top_3
+    depends_on:
+        rabbitmq:
+          condition: service_healthy
+        gateway:
+          condition: service_started
+        nodo-base:
+          condition: service_started
+        clasificador_0:
+          condition: service_started
+        clasificador_1:
+          condition: service_started
+        clasificador_2:
+          condition: service_started
+    environment:
+      - PYTHONUNBUFFERED=1
+      - MOMHOST=rabbitmq
+      - LATIDOPORT=6060
+      - COLASUMTOP=ColaSumTop
+      - COLATOPPARCIAL=ColaTopParcial
+      - TOTALTOPPARCIAL=3
+      - TOTALTRANSFORMADORES=3
+      - ID=3
+    volumes:
+      - state-sum_top_3:/states
+
+
+  sum_top_4:
+    build:
+      context: ./src/
+      dockerfile: sumTop/Dockerfile
+    container_name: sum_top_4
+    depends_on:
+        rabbitmq:
+          condition: service_healthy
+        gateway:
+          condition: service_started
+        nodo-base:
+          condition: service_started
+        clasificador_0:
+          condition: service_started
+        clasificador_1:
+          condition: service_started
+        clasificador_2:
+          condition: service_started
+    environment:
+      - PYTHONUNBUFFERED=1
+      - MOMHOST=rabbitmq
+      - LATIDOPORT=6060
+      - COLASUMTOP=ColaSumTop
+      - COLATOPPARCIAL=ColaTopParcial
+      - TOTALTOPPARCIAL=3
+      - TOTALTRANSFORMADORES=3
+      - ID=4
+    volumes:
+      - state-sum_top_4:/states
+
+  sum_top_5:
+    build:
+      context: ./src/
+      dockerfile: sumTop/Dockerfile
+    container_name: sum_top_5
+    depends_on:
+        rabbitmq:
+          condition: service_healthy
+        gateway:
+          condition: service_started
+        nodo-base:
+          condition: service_started
+        clasificador_0:
+          condition: service_started
+        clasificador_1:
+          condition: service_started
+        clasificador_2:
+          condition: service_started
+    environment:
+      - PYTHONUNBUFFERED=1
+      - MOMHOST=rabbitmq
+      - LATIDOPORT=6060
+      - COLASUMTOP=ColaSumTop
+      - COLATOPPARCIAL=ColaTopParcial
+      - TOTALTOPPARCIAL=3
+      - TOTALTRANSFORMADORES=3
+      - ID=5
+    volumes:
+      - state-sum_top_5:/states
+
+  sum_top_6:
+    build:
+      context: ./src/
+      dockerfile: sumTop/Dockerfile
+    container_name: sum_top_6
+    depends_on:
+        rabbitmq:
+          condition: service_healthy
+        gateway:
+          condition: service_started
+        nodo-base:
+          condition: service_started
+        clasificador_0:
+          condition: service_started
+        clasificador_1:
+          condition: service_started
+        clasificador_2:
+          condition: service_started
+    environment:
+      - PYTHONUNBUFFERED=1
+      - MOMHOST=rabbitmq
+      - LATIDOPORT=6060
+      - COLASUMTOP=ColaSumTop
+      - COLATOPPARCIAL=ColaTopParcial
+      - TOTALTOPPARCIAL=3
+      - TOTALTRANSFORMADORES=3
+      - ID=6
+    volumes:
+      - state-sum_top_6:/states
+
   agregador_top_0:
     build:
       context: ./src/
@@ -623,7 +801,7 @@ services:
       - COLATOPPARCIAL=ColaTopParcial
       - COLATOPGLOBAL=ColaTopGlobal
       - TOTALTOPGLOBAL=3
-      - TOTALSUMTOP=3
+      - TOTALSUMTOP=7
       - ID=0
     volumes:
       - state-agregador_top_0:/states
@@ -655,7 +833,7 @@ services:
       - COLATOPPARCIAL=ColaTopParcial
       - COLATOPGLOBAL=ColaTopGlobal
       - TOTALTOPGLOBAL=3
-      - TOTALSUMTOP=3
+      - TOTALSUMTOP=7
       - ID=1
     volumes:
       - state-agregador_top_1:/states
@@ -687,7 +865,7 @@ services:
       - COLATOPPARCIAL=ColaTopParcial
       - COLATOPGLOBAL=ColaTopGlobal
       - TOTALTOPGLOBAL=3
-      - TOTALSUMTOP=3
+      - TOTALSUMTOP=7
       - ID=2
     volumes:
       - state-agregador_top_2:/states
@@ -720,64 +898,6 @@ services:
       - ID=0
     volumes:
       - state-join_top_0:/states
-
-  join_top_1:
-    build:
-      context: ./src/
-      dockerfile: joinTop/Dockerfile
-    container_name: join_top_1
-    depends_on:
-        rabbitmq:
-          condition: service_healthy
-        gateway:
-          condition: service_started
-        nodo-base:
-          condition: service_started
-        clasificador_0:
-          condition: service_started
-        clasificador_1:
-          condition: service_started
-        clasificador_2:
-          condition: service_started
-    environment:
-      - PYTHONUNBUFFERED=1
-      - MOMHOST=rabbitmq
-      - LATIDOPORT=6060
-      - COLARESPUESTAS=Respuestas
-      - COLATOPGLOBAL=ColaTopGlobal
-      - TOTALTOPPARCIAL=3
-      - ID=1
-    volumes:
-      - state-join_top_1:/states
-
-  join_top_2:
-    build:
-      context: ./src/
-      dockerfile: joinTop/Dockerfile
-    container_name: join_top_2
-    depends_on:
-        rabbitmq:
-          condition: service_healthy
-        gateway:
-          condition: service_started
-        nodo-base:
-          condition: service_started
-        clasificador_0:
-          condition: service_started
-        clasificador_1:
-          condition: service_started
-        clasificador_2:
-          condition: service_started
-    environment:
-      - PYTHONUNBUFFERED=1
-      - MOMHOST=rabbitmq
-      - LATIDOPORT=6060
-      - COLARESPUESTAS=Respuestas
-      - COLATOPGLOBAL=ColaTopGlobal
-      - TOTALTOPPARCIAL=3
-      - ID=2
-    volumes:
-      - state-join_top_2:/states
 
   maestro_0:
     build:
@@ -814,7 +934,7 @@ services:
       - RAFTHOSTS=maestro_1,maestro_2
       - CANTIDADNODOS=3
       - MAESTROPORT=6060
-      - SERVICIOS=clasificador_0,clasificador_1,clasificador_2,transformador_0,transformador_1,transformador_2,img_descargador_0,promedio_0,promedio_1,promedio_2,cuenta_prom_0,cuenta_prom_1,cuenta_prom_2,sum_top_0,sum_top_1,sum_top_2,agregador_top_0,agregador_top_1,agregador_top_2,join_top_0,join_top_1,join_top_2
+      - SERVICIOS=clasificador_0,clasificador_1,clasificador_2,transformador_0,transformador_1,transformador_2,img_descargador_0,promedio_0,promedio_1,promedio_2,cuenta_prom_0,cuenta_prom_1,cuenta_prom_2,sum_top_0,sum_top_1,sum_top_2,sum_top_3,sum_top_4,sum_top_5,sum_top_6agregador_top_0,agregador_top_1,agregador_top_2,join_top_0
 
   maestro_1:
     build:
@@ -851,7 +971,7 @@ services:
       - RAFTHOSTS=maestro_0,maestro_2
       - CANTIDADNODOS=3
       - MAESTROPORT=6060
-      - SERVICIOS=clasificador_0,clasificador_1,clasificador_2,transformador_0,transformador_1,transformador_2,img_descargador_0,promedio_0,promedio_1,promedio_2,cuenta_prom_0,cuenta_prom_1,cuenta_prom_2,sum_top_0,sum_top_1,sum_top_2,agregador_top_0,agregador_top_1,agregador_top_2,join_top_0,join_top_1,join_top_2
+      - SERVICIOS=clasificador_0,clasificador_1,clasificador_2,transformador_0,transformador_1,transformador_2,img_descargador_0,promedio_0,promedio_1,promedio_2,cuenta_prom_0,cuenta_prom_1,cuenta_prom_2,sum_top_0,sum_top_1,sum_top_2,sum_top_3,sum_top_4,sum_top_5,sum_top_6agregador_top_0,agregador_top_1,agregador_top_2,join_top_0
 
   maestro_2:
     build:
@@ -888,7 +1008,7 @@ services:
       - RAFTHOSTS=maestro_0,maestro_1
       - CANTIDADNODOS=3
       - MAESTROPORT=6060
-      - SERVICIOS=clasificador_0,clasificador_1,clasificador_2,transformador_0,transformador_1,transformador_2,img_descargador_0,promedio_0,promedio_1,promedio_2,cuenta_prom_0,cuenta_prom_1,cuenta_prom_2,sum_top_0,sum_top_1,sum_top_2,agregador_top_0,agregador_top_1,agregador_top_2,join_top_0,join_top_1,join_top_2
+      - SERVICIOS=clasificador_0,clasificador_1,clasificador_2,transformador_0,transformador_1,transformador_2,img_descargador_0,promedio_0,promedio_1,promedio_2,cuenta_prom_0,cuenta_prom_1,cuenta_prom_2,sum_top_0,sum_top_1,sum_top_2,sum_top_3,sum_top_4,sum_top_5,sum_top_6agregador_top_0,agregador_top_1,agregador_top_2,join_top_0
 
 volumes:
   state-gateway:
@@ -912,5 +1032,3 @@ volumes:
   state-agregador_top_1:
   state-agregador_top_2:
   state-join_top_0:
-  state-join_top_1:
-  state-join_top_2:

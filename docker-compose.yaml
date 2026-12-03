@@ -800,7 +800,7 @@ services:
       - COLARESPUESTAS=Respuestas
       - COLATOPPARCIAL=ColaTopParcial
       - COLATOPGLOBAL=ColaTopGlobal
-      - TOTALTOPGLOBAL=3
+      - TOTALTOPGLOBAL=1
       - TOTALSUMTOP=7
       - ID=0
     volumes:
@@ -832,7 +832,7 @@ services:
       - COLARESPUESTAS=Respuestas
       - COLATOPPARCIAL=ColaTopParcial
       - COLATOPGLOBAL=ColaTopGlobal
-      - TOTALTOPGLOBAL=3
+      - TOTALTOPGLOBAL=1
       - TOTALSUMTOP=7
       - ID=1
     volumes:
@@ -864,7 +864,7 @@ services:
       - COLARESPUESTAS=Respuestas
       - COLATOPPARCIAL=ColaTopParcial
       - COLATOPGLOBAL=ColaTopGlobal
-      - TOTALTOPGLOBAL=3
+      - TOTALTOPGLOBAL=1
       - TOTALSUMTOP=7
       - ID=2
     volumes:

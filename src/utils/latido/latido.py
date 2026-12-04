@@ -21,7 +21,7 @@ class Latido():
                 try:
                     _ = safeRecv(maestroSocket, 1)
                     safeSend(maestroSocket, LATIDO_MENSAJE)
-                    pass
+                    continue
                     if self.pikaConnection != None:
                         self.pikaConnection.add_callback_threadsafe(lambda: latir(maestroSocket))
                     else:
@@ -36,5 +36,3 @@ def latir(maestroSocket: socket.socket):
         safeSend(maestroSocket, LATIDO_MENSAJE)
     except Exception:
         maestroSocket.close()
-
-# TODO: donde sea q esta instanciado hay que corroborar y borrar los recursos al hacer sigtemr
